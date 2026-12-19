@@ -91,6 +91,8 @@ async fn start_controller() -> Controller {
         policy: policy.clone(),
         api_token_sha256: Some(api::token_sha256(TOKEN)),
         reconcile_tx,
+        agent: None,
+        ha: None,
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

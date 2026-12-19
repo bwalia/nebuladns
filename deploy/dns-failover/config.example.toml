@@ -40,8 +40,63 @@ health_urls = ["https://lon1.pop0.uk/healthz"]
 display_name = "London lon2/pop0"
 public_ipv4 = "85.190.106.189"
 health_urls = ["https://lon2.pop0.uk/healthz"]
-# Optional: real hostnames fetched at this POP's IP (metrics only, never flips).
+# Optional: real hostnames fetched at this POP's IP. Metrics, and evidence for
+# the [agent] reviewer; never flips DNS on their own.
 # serve_checks = ["https://abtesting.fictionally.org/"]
+
+# Optional AI reviewer (docs/decisions/0003-failover-ai-agent.md). Off unless
+# set. Credentials come only from the environment: ANTHROPIC_API_KEY (or a
+# bearer in ANTHROPIC_AUTH_TOKEN). FAILOVER_AGENT_MODE overrides `mode`.
+# Start in shadow: it decides and records, DNS is unchanged.
+# [agent]
+# mode = "shadow"                 # off | shadow | act
+# model = "claude-opus-5-5"
+# effort = "medium"               # low | medium | high | xhigh | max
+# timeout = "25s"                 # whole-chain deadline; act mode waits at most this long
+# min_confidence = 0.7
+# max_calls_per_hour = 60
+# max_actions_per_hour = 6        # holds + pins the agent may make
+# max_hold = "3m"                 # longest delay to a deterministic transition
+# hold_cooldown = "30m"
+# directive_ttl = "15m"           # agent failover/failback pin lifetime
+# reevaluate_after = "10m"
+# serve_check_trigger_rounds = 3
+# flap_flips = 4
+# refusal_fallback = true         # fallbacks: "default" (Claude API only)
+# breaker_failures = 2            # per-backend circuit breaker
+# breaker_cooldown = "1m"
+# breaker_max_cooldown = "10m"
+#
+# Fallback chain, tried in order inside `timeout`; all down => deterministic.
+# [[agent.backends]]
+# name = "opus"
+# model = "claude-opus-5-5"
+# timeout = "12s"
+# [[agent.backends]]
+# name = "sonnet"
+# model = "claude-sonnet-5-5"
+# timeout = "8s"
+# [[agent.backends]]
+# name = "haiku"
+# model = "claude-haiku-5-5"
+# effort = "low"
+# timeout = "5s"
+# api_key_env = "FAILOVER_HAIKU_API_KEY"   # optional: a separate key/org
+
+# Optional controller fallback chain: same config on every node, only the
+# most preferred healthy one writes DNS (docs/runbooks/DnsFailover.md).
+# [ha]
+# cluster = "pop0-uk"
+# node = "ns1"
+# priority = 0                    # lower = preferred; unique per node
+# takeover_after = 3              # failed heartbeats before a standby writes
+# yield_after = 3                 # healthy heartbeats before it hands back
+# peer_timeout = "3s"
+# stale_after = "2m"
+# [[ha.peers]]
+# name = "ns2"
+# url = "http://85.190.106.88:9126"
+# priority = 1
 
 [[hostnames]]
 name = "abtesting.fictionally.org"

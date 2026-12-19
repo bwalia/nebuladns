@@ -272,3 +272,178 @@ tests:
               summary: "Manual override on app.example.com for over 4 hours"
               description: "Overrides are sticky: health-driven failover is off for this hostname until someone calls /auto."
               runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailovermanualoverridestale"
+
+  # ------------------------------------------------------------------ failover agent
+  - name: agent hold pages while active; pin tickets after 30m
+    interval: 1m
+    input_series:
+      - series: 'nebula_dns_failover_agent_directives_active{job="nebula-dns-failover", kind="hold"}'
+        values: "0 1 1 0 0"
+      - series: 'nebula_dns_failover_agent_directives_active{job="nebula-dns-failover", kind="pin"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: NebulaDNSFailoverAgentHolding
+        exp_alerts:
+          - exp_labels: { severity: page, job: nebula-dns-failover }
+            exp_annotations:
+              summary: "Failover agent is holding a DNS transition on nebula-dns-failover"
+              description: "A POP failover or failback is paused by the AI reviewer. Read GET /v1/agent/decisions for the rationale; POST /v1/agent/mode/shadow releases it at once."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentholding"
+      - eval_time: 4m
+        alertname: NebulaDNSFailoverAgentHolding
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: NebulaDNSFailoverAgentPinned
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: NebulaDNSFailoverAgentPinned
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: nebula-dns-failover }
+            exp_annotations:
+              summary: "Failover agent has pinned traffic to a POP for 30 minutes on nebula-dns-failover"
+              description: "The agent keeps renewing a failover/failback the deterministic policy would not make. Find the serve check behind it in /v1/agent/decisions."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentpinned"
+
+  - name: agent escalation pages
+    interval: 1m
+    input_series:
+      - series: 'nebula_dns_failover_agent_decisions_total{job="nebula-dns-failover", hostname="edge.example.com", action="escalate", outcome="executed"}'
+        values: "0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: NebulaDNSFailoverAgentEscalated
+        exp_alerts:
+          - exp_labels: { severity: page, job: nebula-dns-failover, hostname: edge.example.com }
+            exp_annotations:
+              summary: "Failover agent escalated edge.example.com to operators"
+              description: "The AI reviewer judged that no DNS move fixes the situation for edge.example.com (for example both POPs failing customer serve checks)."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentescalated"
+
+  - name: agent failing only when nothing succeeds
+    interval: 1m
+    input_series:
+      - series: 'nebula_dns_failover_agent_invocations_total{job="nebula-dns-failover", trigger="failover", result="timeout"}'
+        values: "0+1x60"
+      - series: 'nebula_dns_failover_agent_invocations_total{job="nebula-dns-failover", trigger="failover", result="ok"}'
+        values: "5x60"
+      - series: 'nebula_dns_failover_agent_invocations_total{job="other-failover", trigger="failover", result="timeout"}'
+        values: "0+1x60"
+      - series: 'nebula_dns_failover_agent_invocations_total{job="other-failover", trigger="failover", result="ok"}'
+        values: "0+1x60"
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: NebulaDNSFailoverAgentFailing
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: nebula-dns-failover }
+            exp_annotations:
+              summary: "Failover agent reviews are failing on nebula-dns-failover"
+              description: "Every Claude call in 30 minutes failed (timeout, auth, refusal or bad output). Failover still works deterministically; the reviewer is blind."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentfailing"
+
+  - name: agent guardrail rejections and budget
+    interval: 1m
+    input_series:
+      - series: 'nebula_dns_failover_agent_guardrail_rejections_total{job="nebula-dns-failover", rule="target_not_up"}'
+        values: "0 1 2 3 4 5"
+      - series: 'nebula_dns_failover_agent_calls_remaining{job="nebula-dns-failover"}'
+        values: "3 0 0 0 0 0 0 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: NebulaDNSFailoverAgentGuardrailRejections
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: nebula-dns-failover, rule: target_not_up }
+            exp_annotations:
+              summary: "Failover agent keeps proposing actions the guardrails block (target_not_up)"
+              description: "More than 3 decisions an hour are rejected by rule target_not_up. Check the prompt, thresholds (min_confidence, max_hold) or the signals it is reading."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentguardrailrejections"
+      - eval_time: 12m
+        alertname: NebulaDNSFailoverAgentBudgetExhausted
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: nebula-dns-failover }
+            exp_annotations:
+              summary: "Failover agent has used its hourly LLM call budget on nebula-dns-failover"
+              description: "Reviews are skipped until the rolling hour frees calls. Raise agent.max_calls_per_hour or find what keeps triggering reviews."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentbudgetexhausted"
+
+  - name: agent backend chain
+    interval: 1m
+    input_series:
+      - series: 'nebula_dns_failover_agent_backend_breaker_state{job="nebula-dns-failover", instance="ns1:9126", backend="opus"}'
+        values: "0 2 2 2 2 2 2 2 2 2 2 2 2 2"
+      - series: 'nebula_dns_failover_agent_chain_exhausted_total{job="nebula-dns-failover", instance="ns1:9126"}'
+        values: "0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: NebulaDNSFailoverAgentBackendOpen
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: nebula-dns-failover, instance: "ns1:9126", backend: opus }
+            exp_annotations:
+              summary: "Failover agent backend opus has been circuit-broken for 10 minutes on ns1:9126"
+              description: "Every request to opus is skipped and the chain answers from the next backend. Check GET /v1/agent/status backends[].last_error (auth, quota, overload)."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentbackendopen"
+      - eval_time: 4m
+        alertname: NebulaDNSFailoverAgentChainExhausted
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: nebula-dns-failover, instance: "ns1:9126" }
+            exp_annotations:
+              summary: "No Claude backend answered a failover review on ns1:9126"
+              description: "Every backend of the chain failed or was skipped, so the deterministic plan was written without review. Failover itself was not delayed beyond agent.timeout."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentchainexhausted"
+
+  - name: ha controller chain
+    interval: 1m
+    input_series:
+      # ns1 dies at 3m (series stops); ns2 takes over at 4m.
+      - series: 'nebula_dns_failover_ha_active{cluster="pop0-uk", node="ns1", instance="ns1:9126"}'
+        values: "1 1 1 _x20"
+      - series: 'nebula_dns_failover_ha_active{cluster="pop0-uk", node="ns2", instance="ns2:9126"}'
+        values: "0 0 0 0 1x20"
+      - series: 'nebula_dns_failover_ha_priority{cluster="pop0-uk", node="ns2", instance="ns2:9126"}'
+        values: "1x24"
+      - series: 'nebula_dns_failover_ha_peer_up{cluster="pop0-uk", peer="ns1", instance="ns2:9126"}'
+        values: "1 1 1 1 0x20"
+      # A second cluster where nobody writes, and one with two writers.
+      - series: 'nebula_dns_failover_ha_active{cluster="idle", node="a", instance="a:1"}'
+        values: "0x10"
+      - series: 'nebula_dns_failover_ha_active{cluster="split", node="a", instance="a:1"}'
+        values: "1x10"
+      - series: 'nebula_dns_failover_ha_active{cluster="split", node="b", instance="b:1"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: NebulaDNSFailoverNoActiveWriter
+        exp_alerts:
+          - exp_labels: { severity: page, cluster: idle }
+            exp_annotations:
+              summary: "No failover controller is writing DNS for cluster idle"
+              description: "Every reachable controller is passive, so a POP failure would not move traffic. Check GET /v1/ha/status on each node (reason, peers[].last_error)."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailovernoactivewriter"
+      - eval_time: 6m
+        alertname: NebulaDNSFailoverSplitBrain
+        exp_alerts:
+          - exp_labels: { severity: page, cluster: split }
+            exp_annotations:
+              summary: "2 failover controllers are writing DNS for cluster split"
+              description: "The controllers cannot see each other's heartbeats but both reach the DNS provider. They write from their own probes; if those disagree the record flaps. Restore controller-to-controller reachability or stop one writer."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoversplitbrain"
+      - eval_time: 15m
+        alertname: NebulaDNSFailoverStandbyWriting
+        exp_alerts:
+          - exp_labels: { severity: ticket, cluster: pop0-uk, node: ns2 }
+            exp_annotations:
+              summary: "Standby controller ns2 has been the DNS writer for cluster pop0-uk for 10 minutes"
+              description: "The more-preferred controller is down or unhealthy. Failover still works; one more controller loss would leave the cluster without a writer."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoverstandbywriting"
+      - eval_time: 10m
+        alertname: NebulaDNSFailoverPeerDown
+        exp_alerts:
+          - exp_labels: { severity: ticket, cluster: pop0-uk, instance: "ns2:9126", peer: ns1 }
+            exp_annotations:
+              summary: "Failover controller ns1 is down as seen from ns2:9126"
+              description: "Heartbeats from ns1 have failed or reported unhealthy past takeover_after. The chain has lost a link."
+              runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoverpeerdown"
+      # pop0-uk always had exactly one writer (ns1, then ns2).
+      - eval_time: 20m
+        alertname: NebulaDNSFailoverSplitBrain
+        exp_alerts: []

@@ -10,11 +10,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agent;
 pub mod api;
 pub mod apply;
 pub mod audit;
 pub mod config;
 pub mod controller;
+pub mod ha;
 pub mod health;
 pub mod metrics;
 pub mod policy;

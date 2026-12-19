@@ -1,6 +1,6 @@
 //! POP health probing with consecutive-failure hysteresis.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
@@ -18,12 +18,18 @@ pub enum PopHealth {
     Unknown,
 }
 
+/// Probe rounds remembered per POP (oldest first) for flap detection.
+pub const HISTORY_ROUNDS: usize = 30;
+
 #[derive(Debug, Clone)]
 struct PopState {
     consecutive_ok: u32,
     consecutive_fail: u32,
     health: PopHealth,
     last_latency: Option<Duration>,
+    history: VecDeque<bool>,
+    last_probes: Vec<(String, bool)>,
+    serve: BTreeMap<String, ServeCheckState>,
 }
 
 impl Default for PopState {
@@ -33,8 +39,51 @@ impl Default for PopState {
             consecutive_fail: 0,
             health: PopHealth::Unknown,
             last_latency: None,
+            history: VecDeque::with_capacity(HISTORY_ROUNDS),
+            last_probes: Vec::new(),
+            serve: BTreeMap::new(),
         }
     }
+}
+
+/// Last result of one serve check plus its failure streak.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServeCheckState {
+    /// HTTP status, 0 for transport error / timeout.
+    pub status: u16,
+    pub latency_ms: u64,
+    pub fail_streak: u32,
+}
+
+impl ServeCheckState {
+    pub fn ok(&self) -> bool {
+        (200..400).contains(&self.status)
+    }
+}
+
+/// Everything the tracker knows about one POP, owned (for the agent snapshot).
+#[derive(Debug, Clone)]
+pub struct PopSignals {
+    pub health: PopHealth,
+    pub consecutive_ok: u32,
+    pub consecutive_fail: u32,
+    pub last_latency_ms: Option<u64>,
+    /// Oldest first; `true` = round passed.
+    pub history: Vec<bool>,
+    pub probes: Vec<(String, bool)>,
+    pub serve_checks: BTreeMap<String, ServeCheckState>,
+}
+
+impl PopSignals {
+    /// Up/down changes across the remembered rounds.
+    pub fn flips(&self) -> u32 {
+        let n = self.history.windows(2).filter(|w| w[0] != w[1]).count();
+        u32::try_from(n).unwrap_or(u32::MAX)
+    }
+}
+
+fn duration_ms(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Tracks per-POP hysteresis and runs probes.
@@ -115,6 +164,18 @@ impl HealthTracker {
             .map_or(PopHealth::Unknown, |s| s.health)
     }
 
+    pub fn signals(&self, pop: &str) -> Option<PopSignals> {
+        self.states.get(pop).map(|s| PopSignals {
+            health: s.health,
+            consecutive_ok: s.consecutive_ok,
+            consecutive_fail: s.consecutive_fail,
+            last_latency_ms: s.last_latency.map(duration_ms),
+            history: s.history.iter().copied().collect(),
+            probes: s.last_probes.clone(),
+            serve_checks: s.serve.clone(),
+        })
+    }
+
     pub fn snapshot(&self) -> BTreeMap<String, PopHealth> {
         self.states
             .iter()
@@ -133,7 +194,24 @@ impl HealthTracker {
             }
             out
         };
-        let (results, ()) = futures::join!(health, this.run_serve_checks(cfg, metrics));
+        let (results, serve) = futures::join!(health, this.run_serve_checks(cfg, metrics));
+
+        for (pop, url, status, elapsed) in serve {
+            let entry = self
+                .states
+                .entry(pop)
+                .or_default()
+                .serve
+                .entry(url)
+                .or_default();
+            entry.status = status;
+            entry.latency_ms = duration_ms(elapsed);
+            if entry.ok() {
+                entry.fail_streak = 0;
+            } else {
+                entry.fail_streak = entry.fail_streak.saturating_add(1);
+            }
+        }
 
         for (id, (per_url, last_latency)) in results {
             for (url, ok) in &per_url {
@@ -149,6 +227,11 @@ impl HealthTracker {
             if last_latency.is_some() {
                 state.last_latency = last_latency;
             }
+            if state.history.len() == HISTORY_ROUNDS {
+                state.history.pop_front();
+            }
+            state.history.push_back(ok);
+            state.last_probes.clone_from(&per_url);
             if ok {
                 state.consecutive_ok = state.consecutive_ok.saturating_add(1);
                 state.consecutive_fail = 0;
@@ -218,7 +301,11 @@ impl HealthTracker {
         (results, last_latency)
     }
 
-    async fn run_serve_checks(&self, cfg: &Config, metrics: &FailoverMetrics) {
+    async fn run_serve_checks(
+        &self,
+        cfg: &Config,
+        metrics: &FailoverMetrics,
+    ) -> Vec<(String, String, u16, Duration)> {
         let checks = cfg.pops.iter().flat_map(|(id, pop)| {
             let client = self.serve_clients.get(id);
             pop.serve_checks
@@ -238,15 +325,39 @@ impl HealthTracker {
                     0
                 }
             };
-            metrics.set_serve_check(id, url, status, start.elapsed().as_secs_f64());
+            let elapsed = start.elapsed();
+            metrics.set_serve_check(id, url, status, elapsed.as_secs_f64());
+            (id.clone(), url.clone(), status, elapsed)
         });
-        futures::future::join_all(futs).await;
+        futures::future::join_all(futs).await
+    }
+
+    /// Test helper: force a serve-check result for a POP.
+    #[doc(hidden)]
+    pub fn force_serve_check(&mut self, pop: &str, url: &str, status: u16) {
+        let e = self
+            .states
+            .entry(pop.to_string())
+            .or_default()
+            .serve
+            .entry(url.to_string())
+            .or_default();
+        e.status = status;
+        if e.ok() {
+            e.fail_streak = 0;
+        } else {
+            e.fail_streak = e.fail_streak.saturating_add(1);
+        }
     }
 
     /// Test helper: force a POP health after enough consecutive samples.
-    #[cfg(test)]
+    #[doc(hidden)]
     pub fn force_sample(&mut self, pop: &str, ok: bool) {
         let state = self.states.entry(pop.to_string()).or_default();
+        if state.history.len() == HISTORY_ROUNDS {
+            state.history.pop_front();
+        }
+        state.history.push_back(ok);
         if ok {
             state.consecutive_ok = state.consecutive_ok.saturating_add(1);
             state.consecutive_fail = 0;
@@ -324,6 +435,8 @@ mod tests {
                 enabled: true,
             }],
             api_token: None,
+            agent: crate::config::AgentConfig::default(),
+            ha: None,
         }
     }
 
