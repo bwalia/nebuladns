@@ -162,6 +162,9 @@ sequenceDiagram
 | `apply` | Reconcile desired vs live; never blank RRset on both-down |
 | `audit` | NDJSON mutation log |
 | `api` | `/livez`, `/readyz`, `/metrics`, `/v1/status`, break-glass POSTs |
+| `agent` | Optional Claude reviewer: triggers, snapshot, guardrails, time-limited directives, per-step metrics ([ADR 0003](../../docs/decisions/0003-failover-ai-agent.md)) |
+| `agent::chain` | Ordered fallback chain of Claude backends, per-backend circuit breakers, one deadline |
+| `ha` | Controller fallback chain: peer heartbeats, takeover/yield hysteresis, one writer per cluster |
 | `controller` | Daemon loop and `--once` |
 
 ---
@@ -195,8 +198,9 @@ curl -s localhost:9119/v1/status | jq .
 curl -s localhost:9119/metrics | grep nebula_dns_failover
 ```
 
-Metrics and the optional per-POP `serve_checks` (can the standby really serve
-a given hostname?) are listed in `docs/runbooks/DnsFailover.md`.
+Metrics, the optional per-POP `serve_checks` (can the standby really serve
+a given hostname?) and the optional `[agent]` AI reviewer are described in
+`docs/runbooks/DnsFailover.md`.
 
 Deploy artifacts: `deploy/dns-failover/` (systemd unit, compose, config example).
 
@@ -270,7 +274,9 @@ curl -s -H "Authorization: Bearer $FAILOVER_API_TOKEN" \
 | `config/dns-failover.example.toml` | Hostnames, POPs, provider, hysteresis |
 | `NEBULA_API_TOKEN` | Bearer for NebulaDNS `PUT /api/v1/zones/.../records` |
 | `CF_API_TOKEN` | Cloudflare DNS edit (if `provider.type = "cloudflare"`) |
-| `FAILOVER_API_TOKEN` | Bearer for break-glass `/v1/hostnames/...` |
+| `FAILOVER_API_TOKEN` | Bearer for break-glass `/v1/hostnames/...` and `/v1/agent/mode/...` |
+| `ANTHROPIC_API_KEY` | Claude API key for `[agent]` (or `ANTHROPIC_AUTH_TOKEN`); env only |
+| `FAILOVER_AGENT_MODE` | Optional `off` / `shadow` / `act` override |
 
 Cloudflare writes carry comment marker  
 `nebula-dns-failover | hostname=… | policy=… | v=1`. Unmarked records are never deleted.
@@ -289,3 +295,8 @@ Cloudflare writes carry comment marker
 | `POST /v1/hostnames/{fqdn}/failback` | Bearer | Force primary |
 | `POST /v1/hostnames/{fqdn}/auto` | Bearer | Clear manual override (back to health-driven) |
 | `POST /v1/hostnames/{fqdn}/reconcile` | Bearer | Run cycle now |
+| `GET /v1/agent/status` | none | Agent mode, budgets, active directives, per-backend breaker state |
+| `GET /v1/ha/heartbeat` | none | This node's role and health (polled by peers) |
+| `GET /v1/ha/status` | none | Role, reason, and every peer's streaks / last heartbeat |
+| `GET /v1/agent/decisions?limit=N` | none | Recent agent decisions with per-step timings and rationale |
+| `POST /v1/agent/mode/{off,shadow,act}` | Bearer | Kill switch (never above the configured mode) |

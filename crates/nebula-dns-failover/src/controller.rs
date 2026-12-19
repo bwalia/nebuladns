@@ -10,6 +10,7 @@ use tokio::net::TcpListener;
 use tokio::sync::RwLock;
 use tracing::{error, info, warn};
 
+use crate::agent::Agent;
 use crate::api::{
     override_str, pop_health_str, router, token_sha256, ApiState, HostStatus, PopStatus,
     StatusSnapshot,
@@ -17,6 +18,7 @@ use crate::api::{
 use crate::apply::reconcile_all;
 use crate::audit::AuditLog;
 use crate::config::Config;
+use crate::ha::HaNode;
 use crate::health::HealthTracker;
 use crate::metrics::FailoverMetrics;
 use crate::policy::{DesiredTarget, PolicyEngine};
@@ -41,7 +43,7 @@ impl From<ExitCode> for u8 {
 pub async fn run_once(cfg: Config, audit_path: Option<PathBuf>) -> ExitCode {
     let metrics = FailoverMetrics::new();
     let audit = match AuditLog::new(audit_path) {
-        Ok(a) => a,
+        Ok(a) => Arc::new(a),
         Err(err) => {
             error!(error = %err, "audit log open failed");
             return ExitCode::ConfigAuth;
@@ -62,6 +64,7 @@ pub async fn run_once(cfg: Config, audit_path: Option<PathBuf>) -> ExitCode {
         }
     };
     let mut policy = PolicyEngine::new(&cfg);
+    let agent = Agent::from_config(&cfg, &metrics, audit.clone());
 
     health.probe_all(&cfg, &metrics).await;
     let summary = reconcile_all(
@@ -71,6 +74,9 @@ pub async fn run_once(cfg: Config, audit_path: Option<PathBuf>) -> ExitCode {
         provider.as_ref(),
         &metrics,
         &audit,
+        agent.as_ref(),
+        true,
+        true,
     )
     .await;
 
@@ -83,9 +89,11 @@ pub async fn run_once(cfg: Config, audit_path: Option<PathBuf>) -> ExitCode {
     }
 }
 
+#[allow(clippy::too_many_lines)] // startup wiring + the loop, read top to bottom
 pub async fn run_daemon(cfg: Config, audit_path: Option<PathBuf>) -> Result<()> {
     let metrics = FailoverMetrics::new();
-    let audit = AuditLog::new(audit_path).context("open audit log")?;
+    let audit = Arc::new(AuditLog::new(audit_path).context("open audit log")?);
+    let agent = Agent::from_config(&cfg, &metrics, audit.clone());
     let provider = build_provider(&cfg).context("build provider")?;
     let health = HealthTracker::new(&cfg).context("health tracker")?;
     let policy = Arc::new(RwLock::new(PolicyEngine::new(&cfg)));
@@ -98,6 +106,21 @@ pub async fn run_daemon(cfg: Config, audit_path: Option<PathBuf>) -> Result<()> 
 
     let (reconcile_tx, mut reconcile_rx) = tokio::sync::mpsc::channel::<()>(8);
 
+    let ha = match &cfg.ha {
+        Some(h) => {
+            let node = Arc::new(HaNode::new(h, metrics.ha()).context("ha init")?);
+            info!(
+                cluster = %h.cluster,
+                node = %h.node,
+                priority = h.priority,
+                peers = %h.peers.iter().map(|p| format!("{}:{}", p.name, p.priority)).collect::<Vec<_>>().join(","),
+                "ha controller chain enabled"
+            );
+            Some(node)
+        }
+        None => None,
+    };
+
     let api_token_sha256 = cfg.api_token.as_deref().map(token_sha256);
     let api_state = ApiState {
         metrics: metrics.clone(),
@@ -105,6 +128,8 @@ pub async fn run_daemon(cfg: Config, audit_path: Option<PathBuf>) -> Result<()> 
         policy: policy.clone(),
         api_token_sha256,
         reconcile_tx,
+        agent: agent.clone(),
+        ha: ha.clone(),
     };
 
     let listen: SocketAddr = cfg
@@ -127,6 +152,9 @@ pub async fn run_daemon(cfg: Config, audit_path: Option<PathBuf>) -> Result<()> 
     match provider.ready().await {
         Ok(()) => {
             status.write().await.ready = true;
+            if let Some(h) = &ha {
+                h.set_provider_ready(true);
+            }
         }
         Err(err) => {
             warn!(error = %err, "provider not ready yet");
@@ -147,11 +175,31 @@ pub async fn run_daemon(cfg: Config, audit_path: Option<PathBuf>) -> Result<()> 
             }
         }
 
-        health.probe_all(&cfg, &metrics).await;
+        let (probe, active) = tokio::join!(health.probe_all(&cfg, &metrics), async {
+            match &ha {
+                Some(h) => h.evaluate().await,
+                None => true,
+            }
+        });
+        let () = probe;
         let summary = {
             let mut pol = policy.write().await;
-            reconcile_all(&cfg, &health, &mut pol, provider.as_ref(), &metrics, &audit).await
+            reconcile_all(
+                &cfg,
+                &health,
+                &mut pol,
+                provider.as_ref(),
+                &metrics,
+                &audit,
+                agent.as_ref(),
+                false,
+                active,
+            )
+            .await
         };
+        if let Some(h) = &ha {
+            h.record_round(!summary.apply_failed);
+        }
         if summary.both_down {
             warn!("one or more hostnames are fail-open (both POPs down)");
         }

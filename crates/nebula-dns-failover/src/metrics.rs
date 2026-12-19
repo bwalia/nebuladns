@@ -76,6 +76,8 @@ pub struct FailoverMetrics {
     /// Last target exported per hostname, so a change drops the old series.
     current_targets: Arc<RwLock<std::collections::HashMap<String, String>>>,
     last_reconcile: Gauge,
+    agent: crate::agent::AgentMetrics,
+    ha: crate::ha::HaMetrics,
 }
 
 impl std::fmt::Debug for FailoverMetrics {
@@ -186,6 +188,8 @@ impl FailoverMetrics {
             })
             .set(1);
 
+        let agent = crate::agent::AgentMetrics::register(&mut registry);
+        let ha = crate::ha::HaMetrics::register(&mut registry);
         Self {
             registry: Arc::new(RwLock::new(registry)),
             pop_up,
@@ -203,7 +207,17 @@ impl FailoverMetrics {
             serving_target,
             current_targets: Arc::new(RwLock::new(std::collections::HashMap::new())),
             last_reconcile,
+            agent,
+            ha,
         }
+    }
+
+    pub fn agent(&self) -> &crate::agent::AgentMetrics {
+        &self.agent
+    }
+
+    pub fn ha(&self) -> &crate::ha::HaMetrics {
+        &self.ha
     }
 
     pub fn set_pop_up(&self, pop: &str, up: u64) {
@@ -330,7 +344,7 @@ impl FailoverMetrics {
     }
 }
 
-fn now_unix() -> i64 {
+pub(crate) fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
