@@ -16,6 +16,8 @@ pub enum ServingState {
     DegradedBothDown,
     ManualPrimary,
     ManualSecondary,
+    /// Primary and secondary down; serving one of `fallbacks`.
+    Fallback,
 }
 
 impl ServingState {
@@ -27,6 +29,7 @@ impl ServingState {
             Self::DegradedBothDown => "degraded_both_down",
             Self::ManualPrimary => "manual_primary",
             Self::ManualSecondary => "manual_secondary",
+            Self::Fallback => "fallback",
         }
     }
 
@@ -39,6 +42,7 @@ impl ServingState {
             Self::DegradedBothDown => 4,
             Self::ManualPrimary => 5,
             Self::ManualSecondary => 6,
+            Self::Fallback => 7,
         }
     }
 }
@@ -224,6 +228,16 @@ fn desire_active_passive(
                         reason: "failback_delay_soak".into(),
                     };
                 }
+                if since.elapsed() < delay && runtime.state == ServingState::Fallback {
+                    if let Some(fb) = serving_fallback(cfg, host, health, runtime) {
+                        return DesireResult {
+                            target: target_for_pops(cfg, host, &[fb]),
+                            state: ServingState::Fallback,
+                            both_down: false,
+                            reason: "failback_delay_soak".into(),
+                        };
+                    }
+                }
             }
         }
         return DesireResult {
@@ -242,6 +256,16 @@ fn desire_active_passive(
             state: ServingState::Secondary,
             both_down: false,
             reason: "primary_down_secondary_up".into(),
+        };
+    }
+
+    // Primary and secondary down: first fallback that is up, in order.
+    if let Some(fb) = host.fallbacks.iter().find(|p| health.is_up(p)) {
+        return DesireResult {
+            target: target_for_pops(cfg, host, &[fb.as_str()]),
+            state: ServingState::Fallback,
+            both_down: false,
+            reason: format!("primary_secondary_down_fallback_up:{fb}"),
         };
     }
 
@@ -337,6 +361,20 @@ fn warming_hold(
     }
 }
 
+/// The fallback POP currently being served, if it is still up.
+fn serving_fallback<'a>(
+    cfg: &Config,
+    host: &'a HostnameConfig,
+    health: &HealthTracker,
+    runtime: &HostRuntime,
+) -> Option<&'a str> {
+    let last = runtime.last_applied.as_ref()?;
+    host.fallbacks
+        .iter()
+        .find(|p| health.is_up(p) && target_for_pops(cfg, host, &[p.as_str()]) == *last)
+        .map(String::as_str)
+}
+
 fn target_for_pops(cfg: &Config, host: &HostnameConfig, pops: &[&str]) -> DesiredTarget {
     match host.record_type {
         RecordType::A => {
@@ -413,6 +451,7 @@ mod tests {
                 mode: FailoverMode::ActivePassive,
                 primary: "lon1".into(),
                 secondary: "lon2".into(),
+                fallbacks: vec![],
                 record_type: RecordType::A,
                 cname_targets: BTreeMap::new(),
                 proxied: false,
@@ -420,6 +459,116 @@ mod tests {
             }],
             api_token: None,
         }
+    }
+
+    /// test_cfg plus a third POP, bru1, as the only fallback.
+    fn fallback_cfg() -> Config {
+        let mut cfg = test_cfg();
+        cfg.pops.insert(
+            "bru1".into(),
+            PopConfig {
+                display_name: None,
+                public_ipv4: "207.175.19.167".parse().unwrap(),
+                health_urls: vec!["http://z/healthz".into()],
+                insecure_skip_verify: false,
+                host_header: None,
+            },
+        );
+        cfg.hostnames[0].fallbacks = vec!["bru1".into()];
+        cfg
+    }
+
+    fn ip(s: &str) -> DesiredTarget {
+        DesiredTarget::A(vec![s.parse().unwrap()])
+    }
+
+    #[test]
+    fn fallback_used_only_when_primary_and_secondary_down() {
+        let cfg = fallback_cfg();
+        let host = &cfg.hostnames[0];
+        let mut health = HealthTracker::new(&cfg).unwrap();
+        mark_up(&mut health, "bru1");
+        mark_down(&mut health, "lon1");
+        mark_up(&mut health, "lon2");
+        let mut eng = PolicyEngine::new(&cfg);
+        // lon1 down, lon2 up: lon2 wins even though bru1 is up.
+        let d = eng.desire(&cfg, host, &health);
+        assert_eq!(d.state, ServingState::Secondary);
+        assert_eq!(d.target, ip("85.190.106.189"));
+        // lon2 down as well: bru1.
+        mark_down(&mut health, "lon2");
+        let d = eng.desire(&cfg, host, &health);
+        assert_eq!(d.state, ServingState::Fallback);
+        assert_eq!(d.target, ip("207.175.19.167"));
+        assert!(!d.both_down);
+        assert_eq!(d.reason, "primary_secondary_down_fallback_up:bru1");
+        eng.mark_applied(&host.name, d.target, d.state);
+        // lon2 back: prefer it over bru1.
+        mark_up(&mut health, "lon2");
+        let d = eng.desire(&cfg, host, &health);
+        assert_eq!(d.state, ServingState::Secondary);
+        assert_eq!(d.target, ip("85.190.106.189"));
+    }
+
+    #[test]
+    fn all_down_with_fallbacks_keeps_last_good() {
+        let cfg = fallback_cfg();
+        let host = &cfg.hostnames[0];
+        let mut health = HealthTracker::new(&cfg).unwrap();
+        for p in ["lon1", "lon2", "bru1"] {
+            mark_down(&mut health, p);
+        }
+        let mut eng = PolicyEngine::new(&cfg);
+        eng.mark_applied(&host.name, ip("195.20.255.201"), ServingState::Primary);
+        let d = eng.desire(&cfg, host, &health);
+        assert!(d.both_down);
+        assert_eq!(d.state, ServingState::DegradedBothDown);
+        assert_eq!(d.target, ip("195.20.255.201"));
+    }
+
+    #[test]
+    fn failback_from_fallback_soaks_then_returns_to_primary() {
+        let mut cfg = fallback_cfg();
+        cfg.failback_delay = Some(Duration::from_secs(3600));
+        let host = cfg.hostnames[0].clone();
+        let mut health = HealthTracker::new(&cfg).unwrap();
+        mark_up(&mut health, "bru1");
+        mark_down(&mut health, "lon1");
+        mark_down(&mut health, "lon2");
+        let mut eng = PolicyEngine::new(&cfg);
+        let d = eng.desire(&cfg, &host, &health);
+        assert_eq!(d.state, ServingState::Fallback);
+        eng.mark_applied(&host.name, d.target, d.state);
+        // lon1 recovers: hold bru1 for the soak.
+        mark_up(&mut health, "lon1");
+        let d = eng.desire(&cfg, &host, &health);
+        assert_eq!(d.state, ServingState::Fallback);
+        assert_eq!(d.reason, "failback_delay_soak");
+        assert_eq!(d.target, ip("207.175.19.167"));
+        // Without a soak delay it goes straight back to lon1.
+        cfg.failback_delay = None;
+        let d = eng.desire(&cfg, &host, &health);
+        assert_eq!(d.state, ServingState::Primary);
+        assert_eq!(d.target, ip("195.20.255.201"));
+    }
+
+    #[test]
+    fn fallback_soak_skipped_when_fallback_down() {
+        let mut cfg = fallback_cfg();
+        cfg.failback_delay = Some(Duration::from_secs(3600));
+        let host = cfg.hostnames[0].clone();
+        let mut health = HealthTracker::new(&cfg).unwrap();
+        mark_up(&mut health, "bru1");
+        mark_down(&mut health, "lon1");
+        mark_down(&mut health, "lon2");
+        let mut eng = PolicyEngine::new(&cfg);
+        let d = eng.desire(&cfg, &host, &health);
+        eng.mark_applied(&host.name, d.target, d.state);
+        mark_up(&mut health, "lon1");
+        mark_down(&mut health, "bru1");
+        let d = eng.desire(&cfg, &host, &health);
+        assert_eq!(d.state, ServingState::Primary);
+        assert_eq!(d.target, ip("195.20.255.201"));
     }
 
     fn mark_up(t: &mut HealthTracker, pop: &str) {
