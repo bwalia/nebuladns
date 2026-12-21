@@ -151,6 +151,11 @@ pub struct HostnameConfig {
     pub mode: FailoverMode,
     pub primary: String,
     pub secondary: String,
+    /// Active-passive only: further POPs, in order, used when primary and
+    /// secondary are both down. The first one that is up is served. Empty
+    /// keeps the old behaviour (both down = hold the last good answer).
+    #[serde(default)]
+    pub fallbacks: Vec<String>,
     #[serde(default = "default_record_type")]
     pub record_type: RecordType,
     /// CNAME targets keyed by POP id when `record_type = cname`.
@@ -280,8 +285,31 @@ impl Config {
                     h.name, h.secondary
                 )));
             }
+            if !h.fallbacks.is_empty() && h.mode != FailoverMode::ActivePassive {
+                return Err(ConfigError::Validation(format!(
+                    "hostname {} fallbacks need mode active-passive",
+                    h.name
+                )));
+            }
+            for (i, fb) in h.fallbacks.iter().enumerate() {
+                if !self.pops.contains_key(fb) {
+                    return Err(ConfigError::Validation(format!(
+                        "hostname {} fallback pop '{fb}' not in pops",
+                        h.name
+                    )));
+                }
+                if *fb == h.primary || *fb == h.secondary || h.fallbacks[..i].contains(fb) {
+                    return Err(ConfigError::Validation(format!(
+                        "hostname {} fallback pop '{fb}' is listed twice",
+                        h.name
+                    )));
+                }
+            }
             if h.record_type == RecordType::Cname {
-                for pop in [&h.primary, &h.secondary] {
+                for pop in [&h.primary, &h.secondary]
+                    .into_iter()
+                    .chain(h.fallbacks.iter())
+                {
                     if !h.cname_targets.contains_key(pop) {
                         return Err(ConfigError::Validation(format!(
                             "hostname {} missing cname_targets.{pop}",
@@ -456,5 +484,63 @@ secondary = "lon1"
 "#;
         let cfg: Config = toml::from_str(toml).unwrap();
         assert!(cfg.validate().is_err());
+    }
+
+    const FALLBACK_BASE: &str = r#"
+[provider]
+type = "nebuladns"
+api_base = "http://127.0.0.1:8080"
+zone_name = "pop0.uk"
+[pops.lon1]
+public_ipv4 = "195.20.255.201"
+health_urls = ["https://lon1.pop0.uk/healthz"]
+[pops.lon2]
+public_ipv4 = "85.190.106.189"
+health_urls = ["https://lon2.pop0.uk/healthz"]
+[pops.bru1]
+public_ipv4 = "207.175.19.167"
+health_urls = ["https://bru1.pop0.uk/healthz"]
+[[hostnames]]
+name = "edge.pop0.uk"
+primary = "lon1"
+secondary = "lon2"
+record_type = "CNAME"
+"#;
+
+    fn fallback_cfg(extra: &str) -> Result<(), ConfigError> {
+        let cfg: Config = toml::from_str(&format!("{FALLBACK_BASE}{extra}")).unwrap();
+        cfg.validate()
+    }
+
+    #[test]
+    fn fallbacks_default_empty_and_parse() {
+        let cfg: Config = toml::from_str(FALLBACK_BASE).unwrap();
+        assert!(cfg.hostnames[0].fallbacks.is_empty());
+        fallback_cfg(
+            r#"fallbacks = ["bru1"]
+cname_targets = { lon1 = "lon1.pop0.uk.", lon2 = "lon2.pop0.uk.", bru1 = "bru1.pop0.uk." }"#,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn fallbacks_validated() {
+        let targets = r#"cname_targets = { lon1 = "lon1.pop0.uk.", lon2 = "lon2.pop0.uk.", bru1 = "bru1.pop0.uk." }"#;
+        // Unknown POP.
+        assert!(fallback_cfg(&format!("fallbacks = [\"ams1\"]\n{targets}")).is_err());
+        // Repeats primary / secondary / itself.
+        assert!(fallback_cfg(&format!("fallbacks = [\"lon2\"]\n{targets}")).is_err());
+        assert!(fallback_cfg(&format!("fallbacks = [\"bru1\", \"bru1\"]\n{targets}")).is_err());
+        // CNAME target missing for the fallback.
+        assert!(fallback_cfg(
+            r#"fallbacks = ["bru1"]
+cname_targets = { lon1 = "lon1.pop0.uk.", lon2 = "lon2.pop0.uk." }"#
+        )
+        .is_err());
+        // Active-active cannot use fallbacks.
+        assert!(fallback_cfg(&format!(
+            "mode = \"active-active\"\nfallbacks = [\"bru1\"]\n{targets}"
+        ))
+        .is_err());
     }
 }

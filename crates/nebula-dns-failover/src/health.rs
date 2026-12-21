@@ -318,6 +318,7 @@ mod tests {
                 mode: crate::config::FailoverMode::ActivePassive,
                 primary: "lon1".into(),
                 secondary: "lon2".into(),
+                fallbacks: vec![],
                 record_type: crate::config::RecordType::A,
                 cname_targets: BTreeMap::new(),
                 proxied: false,
