@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blog · NebulaDNS</title>
+<meta name="description" content="Field notes from running NebulaDNS: authoritative DNS, failover, and the edges behind them, explained as journeys you can step through.">
+<link rel="alternate" type="application/rss+xml" title="NebulaDNS blog" href="feed.xml">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><text y=%22.9em%22 font-size=%2228%22>🛰️</text></svg>">
+<link rel="stylesheet" href="assets/blog.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to posts</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><span class="dot" aria-hidden="true"></span>NebulaDNS</a>
+    <nav aria-label="Site">
+      <a href="../">Home</a>
+      <a href="./" aria-current="page">Blog</a>
+      <a href="https://test.failover.nebuladns.net/">Live demo</a>
+      <a class="gh" href="https://github.com/bwalia/nebuladns">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+  <section class="blog-hero">
+    <h1>NebulaDNS <span>blog</span></h1>
+    <p>Field notes from running our own authoritative DNS: how the pieces fit, what breaks, and
+      the numbers from real drills. Each post is a journey you can step through.</p>
+  </section>
+
+  <div class="post-list">
+    <a class="post-card" href="dns-failover-journey/">
+      <div class="art" aria-hidden="true">
+        <svg viewBox="0 0 440 260" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <radialGradient id="g" cx="30%" cy="20%" r="80%"><stop offset="0" stop-color="#1c225e"/><stop offset="1" stop-color="#05060f"/></radialGradient>
+          </defs>
+          <rect width="440" height="260" fill="url(#g)"/>
+          <g fill="none" stroke-width="2.4" stroke-linecap="round">
+            <path d="M60,130 C150,130 170,60 250,60 C300,60 320,60 370,60" stroke="rgba(248,113,113,.75)" stroke-dasharray="2 7"/>
+            <path d="M60,130 C150,130 170,200 250,200 C300,200 320,200 370,200" stroke="#34d399"/>
+          </g>
+          <circle cx="60" cy="130" r="9" fill="#8ba6ff"/>
+          <g font-family="ui-monospace,Menlo,monospace" font-weight="700">
+            <rect x="330" y="40" width="88" height="40" rx="9" fill="#2a0f16" stroke="#f87171"/>
+            <text x="374" y="65" text-anchor="middle" fill="#f87171" font-size="14">lon1 ✗</text>
+            <rect x="330" y="180" width="88" height="40" rx="9" fill="#0b2a24" stroke="#34d399"/>
+            <text x="374" y="205" text-anchor="middle" fill="#34d399" font-size="14">bru1 ✓</text>
+            <rect x="196" y="112" width="116" height="36" rx="8" fill="#05060f" stroke="rgba(251,191,36,.7)"/>
+            <text x="254" y="135" text-anchor="middle" fill="#fbbf24" font-size="12">CNAME → bru1</text>
+            <text x="60" y="162" text-anchor="middle" fill="#9aa6c8" font-size="11">you</text>
+          </g>
+          <circle cx="250" cy="200" r="5" fill="#fff"/>
+        </svg>
+      </div>
+      <div class="body">
+        <ul class="tags"><li>DNS failover</li><li>Journey</li><li>Operations</li></ul>
+        <h2>Follow one request through a DNS failover</h2>
+        <p>A London edge goes dark, and within about a minute <code>test.failover.nebuladns.net</code>
+          is served from Brussels. Step through every stop: the resolver, the nameservers, the
+          health probes, the flip, the cache tail and the way home, with the timings from a live drill.</p>
+        <div class="meta"><time datetime="2026-12-24">24 December 2026</time><span>9 stops · timing calculator · live check</span></div>
+        <span class="read">Start the journey →</span>
+      </div>
+    </a>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span>NebulaDNS · Apache-2.0 · Sponsored by <a href="https://www.workstation.co.uk/en" rel="noopener noreferrer">Workstation</a></span>
+    <span class="links">
+      <a href="../">Home</a><a href="feed.xml">RSS</a>
+      <a href="https://github.com/bwalia/nebuladns">GitHub</a>
+    </span>
+  </div>
+</footer>
+</body>
+</html>
