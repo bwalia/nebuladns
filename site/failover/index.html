@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Failover explorer: what happens when an edge fails · NebulaDNS</title>
+<meta name="description" content="Pick a failure and step through it: an edge going dark, two edges down, a controller crash, a Claude outage. See what the probes, the controller and the DNS records do at every step, work out the timing, and read the exact config behind www.nebuladns.net.">
+<link rel="canonical" href="https://www.nebuladns.net/failover/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NebulaDNS failover explorer">
+<meta property="og:description" content="Interactive: pick a failure and watch what the controller and the DNS records do, step by step.">
+<meta property="og:url" content="https://www.nebuladns.net/failover/">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><text y=%22.9em%22 font-size=%2228%22>🛰️</text></svg>">
+<link rel="stylesheet" href="../blog/assets/blog.css">
+<style>
+  html { scroll-padding-top: 130px; }
+  .fx-hero { padding: 3.6rem 0 1.2rem; max-width: 960px; }
+  .fx-hero h1 { font-size: clamp(2.1rem, 5vw, 3.5rem); line-height: 1.05; letter-spacing: -.035em; margin: .9rem 0 1rem; font-weight: 800; }
+  .fx-hero h1 em { font-style: normal; color: var(--accent); }
+  .fx-hero .lede { font-size: 1.15rem; color: #c3cbe6; max-width: 66ch; margin: 0; }
+  .legend-live { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; margin-top: 1.1rem; font-size: .88rem; color: var(--muted); }
+  .badge { font: 700 .7rem/1 var(--mono); padding: .3rem .45rem; border-radius: 5px; border: 1px solid; white-space: nowrap; display: inline-block; }
+  .badge.live { color: var(--ok); border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.1); }
+  .badge.plan { color: var(--warn); border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.08); }
+  .badge.mix { color: var(--accent); border-color: var(--line-2); background: rgba(139,166,255,.08); }
+
+  /* Section nav */
+  .secnav { position: sticky; top: 57px; z-index: 30; background: rgba(5,6,15,.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); margin-top: 1.6rem; }
+  .secnav .wrap { display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; padding-block: .55rem; }
+  .secnav a { flex: none; text-decoration: none; color: #cbd5e1; font-size: .92rem; font-weight: 600; padding: .45rem .75rem; border-radius: 8px; }
+  .secnav a:hover { background: rgba(139,166,255,.1); color: #fff; }
+  .secnav a[aria-current="true"] { background: var(--brand); color: #fff; }
+
+  section.fx { padding: 3.4rem 0 1rem; scroll-margin-top: 120px; }
+  section.fx > .wrap > h2 { font-size: clamp(1.7rem, 3.2vw, 2.3rem); letter-spacing: -.025em; margin: 0 0 .5rem; line-height: 1.1; }
+  section.fx > .wrap > .lede { color: #c3cbe6; max-width: 72ch; margin: 0 0 1.4rem; }
+
+  /* Simulator */
+  .sim { display: grid; grid-template-columns: minmax(0, 270px) minmax(0, 1fr); gap: 1.5rem; }
+  .picker { display: flex; flex-direction: column; gap: .4rem; }
+  .picker h3 { font: 700 .74rem var(--mono); color: var(--muted); margin: .9rem 0 .1rem; letter-spacing: .03em; }
+  .picker h3:first-child { margin-top: 0; }
+  .sc { all: unset; box-sizing: border-box; cursor: pointer; padding: .6rem .75rem; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); font-size: .93rem; line-height: 1.3; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: .5rem; color: var(--ink); }
+  .sc:hover { border-color: var(--accent); }
+  .sc:focus-visible { outline: 2px solid var(--brand-hi); outline-offset: 2px; }
+  .sc[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .sc .badge { font-size: .6rem; padding: .2rem .3rem; }
+  .sc[aria-pressed="true"] .badge { background: rgba(0,0,0,.25); }
+  .stagebox { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+  .board { border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(180deg, rgba(14,18,51,.9), rgba(5,6,15,.95)); padding: 2.3rem .6rem .6rem; position: relative; }
+  .board .scen-badge { position: absolute; top: .7rem; left: .8rem; }
+  #dia { display: block; width: 100%; height: auto; }
+  .n rect { fill: #0b0f2c; stroke: var(--line-2); stroke-width: 1.4; transition: fill .3s, stroke .3s, opacity .3s; }
+  .n .t { fill: var(--ink); font: 700 15px var(--sans); }
+  .n .s { fill: var(--muted); font: 500 11.5px var(--mono); }
+  .n.up rect { stroke: var(--ok); }
+  .n.serving rect { stroke: var(--ok); fill: #0b2a24; stroke-width: 2.4; }
+  .n.active rect { stroke: var(--accent); fill: #121a4a; stroke-width: 2.2; }
+  .n.down rect { stroke: var(--bad); fill: #2a0f16; stroke-width: 2.2; }
+  .n.down .t { fill: var(--bad); }
+  .n.warn rect { stroke: var(--warn); fill: #2a220b; stroke-dasharray: 6 4; stroke-width: 2; }
+  .n.idle { opacity: .55; }
+  .n.planned rect { stroke-dasharray: 5 5; fill: transparent; }
+  .n.planned { opacity: .4; }
+  .e { fill: none; stroke: rgba(139,166,255,.16); stroke-width: 1.6; transition: stroke .3s; }
+  .e.on { stroke: rgba(139,166,255,.55); stroke-width: 2; }
+  .e.ok { stroke: var(--ok); stroke-width: 2.4; }
+  .e.hot { stroke: var(--accent); stroke-width: 2.6; stroke-dasharray: 8 6; animation: march 1s linear infinite; }
+  .e.bad { stroke: var(--bad); stroke-width: 2.2; stroke-dasharray: 4 5; }
+  @keyframes march { to { stroke-dashoffset: -28; } }
+  .lbl { font: 600 11px var(--mono); fill: var(--faint); }
+  .rec { font: 700 12.5px var(--mono); fill: var(--ink); }
+  .rec.chg { fill: var(--warn); }
+  .xm { stroke: var(--bad); stroke-width: 3; stroke-linecap: round; }
+  @media (prefers-reduced-motion: reduce) { .e.hot { animation: none; } }
+
+  .ctrl { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .cbtn { all: unset; box-sizing: border-box; cursor: pointer; min-height: 42px; padding: 0 1rem; border-radius: 9px; border: 1px solid var(--line-2); font-weight: 650; font-size: .92rem; display: inline-flex; align-items: center; color: var(--ink); }
+  .cbtn:hover { border-color: var(--accent); }
+  .cbtn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .cbtn[disabled] { opacity: .35; cursor: default; }
+  .cbtn:focus-visible { outline: 2px solid var(--brand-hi); outline-offset: 2px; }
+  .sdots { display: flex; gap: .35rem; flex-wrap: wrap; margin-left: auto; }
+  .sdot { all: unset; cursor: pointer; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line-2); font: 700 .78rem var(--mono); display: grid; place-items: center; color: var(--muted); }
+  .sdot[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: #05060f; }
+  .sdot:focus-visible { outline: 2px solid var(--brand-hi); outline-offset: 2px; }
+  .stepv { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.2rem; }
+  .when { font: 700 .8rem var(--mono); color: var(--accent); }
+  .stepv h3 { font-size: 1.35rem; line-height: 1.25; margin: .3rem 0 .6rem; letter-spacing: -.01em; }
+  .stepv p { margin: 0 0 .8rem; color: #cdd4ee; max-width: 68ch; }
+  .side { display: flex; flex-direction: column; gap: .7rem; min-width: 0; }
+  .box { border: 1px solid var(--line); border-radius: 11px; background: var(--panel); padding: .7rem .85rem; font-size: .88rem; min-width: 0; }
+  .box b { display: block; font: 700 .72rem var(--mono); color: var(--muted); margin-bottom: .35rem; letter-spacing: .02em; }
+  .box pre { margin: 0; padding: 0; border: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; line-height: 1.5; }
+  .alert { color: var(--bad); font: 600 .82rem var(--mono); overflow-wrap: anywhere; }
+  .none { color: var(--faint); }
+  .plan-note { border-left: 3px solid var(--warn); background: rgba(251,191,36,.07); border-radius: 0 9px 9px 0; padding: .55rem .8rem; font-size: .88rem; color: #f3e7c3; }
+
+  /* Live strip */
+  .livebar { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .7rem; margin-top: 1.4rem; }
+  .livebar .k { font: 600 .72rem var(--mono); color: var(--muted); }
+  .livebar .v { font: 700 1rem/1.3 var(--mono); margin-top: .25rem; overflow-wrap: anywhere; }
+  .v.ok { color: var(--ok); } .v.warn { color: var(--warn); } .v.bad { color: var(--bad); }
+
+  /* Timing */
+  .calc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 2rem; align-items: start; }
+  .sl { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem; gap: .2rem .8rem; align-items: center; margin-bottom: .9rem; }
+  .sl label { font-size: .92rem; color: #cdd4ee; }
+  .sl output { font: 700 .95rem var(--mono); text-align: right; }
+  .sl input { grid-column: 1 / -1; width: 100%; accent-color: var(--brand-hi); height: 26px; }
+  .tbars { display: flex; flex-direction: column; gap: .55rem; }
+  .tbar { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) 4rem; gap: .7rem; align-items: center; font-size: .88rem; color: #cdd4ee; }
+  .tbar i { display: block; height: 18px; border-radius: 4px; background: var(--accent); min-width: 2px; transition: width .25s; }
+  .tbar.det i { background: var(--bad); } .tbar.soak i { background: var(--warn); } .tbar.ai i { background: #c084fc; }
+  .tbar span:last-child { text-align: right; font: 700 .85rem var(--mono); }
+  .total { margin-top: 1.2rem; display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; }
+  .total .big { font: 800 2.6rem/1 var(--sans); letter-spacing: -.03em; }
+  .total .mut { color: var(--muted); font-size: .92rem; }
+  .tabs2 { display: inline-flex; border: 1px solid var(--line-2); border-radius: 10px; padding: 3px; margin-bottom: 1rem; }
+  .tabs2 button { all: unset; cursor: pointer; padding: .45rem .8rem; border-radius: 7px; font-weight: 650; font-size: .88rem; color: var(--muted); }
+  .tabs2 button[aria-pressed="true"] { background: var(--brand); color: #fff; }
+  .tabs2 button:focus-visible { outline: 2px solid var(--brand-hi); }
+  .footnote { color: var(--muted); font-size: .88rem; margin-top: .9rem; max-width: 70ch; }
+
+  /* Chains */
+  .chains { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+  .chain { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 1.2rem; min-width: 0; }
+  .chain h3 { margin: .6rem 0 .5rem; font-size: 1.12rem; }
+  .chain p { color: #c3cbe6; font-size: .93rem; margin: 0 0 .7rem; }
+  .links { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 .9rem; font: 700 .8rem var(--mono); }
+  .links span { border: 1px solid var(--line-2); border-radius: 7px; padding: .35rem .55rem; }
+  .links span.first { border-color: var(--ok); color: var(--ok); }
+  .links span.end { border-color: var(--accent); color: var(--accent); }
+  .links em { font-style: normal; color: var(--faint); }
+
+  /* Rules table */
+  table.rules { width: 100%; border-collapse: collapse; font-size: .93rem; }
+  .rules th, .rules td { text-align: left; padding: .7rem .8rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .rules th { font: 700 .74rem var(--mono); color: var(--muted); letter-spacing: .02em; }
+  .rules td { color: #cdd4ee; }
+  .rules td:first-child { color: var(--ink); font-weight: 600; }
+  .rules code { font-size: .78rem; }
+
+  /* Config */
+  .cfgtabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; align-items: center; }
+  .cfgtabs button.t { all: unset; cursor: pointer; padding: .45rem .8rem; border-radius: 8px; border: 1px solid var(--line-2); font-weight: 650; font-size: .88rem; }
+  .cfgtabs button.t[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .cfgtabs button.t:focus-visible, #copyBtn:focus-visible { outline: 2px solid var(--brand-hi); }
+  #copyBtn { margin-left: auto; }
+  pre.cfg { font-size: .82rem; line-height: 1.6; max-height: 560px; }
+  pre.cfg .c { color: var(--faint); }
+  pre.cfg .k { color: var(--accent); }
+  pre.cfg .s { color: #c8f7dc; }
+
+  @media (max-width: 980px) {
+    .sim { grid-template-columns: minmax(0, 1fr); }
+    .picker { flex-direction: row; overflow-x: auto; padding-bottom: .4rem; scroll-snap-type: x mandatory; }
+    .picker h3 { display: none; }
+    .sc { flex: none; max-width: 250px; scroll-snap-align: start; }
+    .stepv, .calc { grid-template-columns: minmax(0, 1fr); }
+    .chains { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .board { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    #dia { min-width: 660px; }
+    .board::after { content: "swipe the diagram ↔"; display: block; font: 600 .7rem var(--mono); color: var(--faint); padding: .4rem .2rem 0; position: sticky; left: 0; }
+    .sdots { margin-left: 0; }
+    .tbar { grid-template-columns: minmax(0, 8rem) minmax(0, 1fr) 3.4rem; }
+    .rules thead { display: none; }
+    .rules tr { display: grid; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+    .rules td { border: 0; padding: .2rem 0; }
+    .rules td[data-l]::before { content: attr(data-l) ": "; color: var(--faint); font: 600 .72rem var(--mono); }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the explorer</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><span class="dot" aria-hidden="true"></span>NebulaDNS</a>
+    <nav aria-label="Site">
+      <a href="../">Home</a>
+      <a href="./" aria-current="page">Failover explorer</a>
+      <a href="../blog/">Blog</a>
+      <a class="gh" href="https://github.com/bwalia/nebuladns">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <header class="fx-hero">
+      <ul class="tags" aria-label="Tags"><li>Interactive</li><li>DNS failover</li><li>www.nebuladns.net</li></ul>
+      <h1>What happens when <em>an edge fails?</em></h1>
+      <p class="lede">This website is served by three edges: lon1 and lon2 in London, bru1 in Brussels.
+        One DNS record decides which edge you reach, and a controller moves it when an edge breaks.
+        Pick a failure below and step through it: what the probes see, what the controller writes,
+        what <code>dig</code> would answer, and what you'd see in your browser.</p>
+      <div class="legend-live">
+        <span><span class="badge live">LIVE</span> works like this today</span>
+        <span><span class="badge plan">PLANNED</span> built in <a href="https://github.com/bwalia/nebuladns/pull/117">PR #117</a>, not switched on yet</span>
+        <span><span class="badge mix">TODAY + PLANNED</span> shows both</span>
+      </div>
+    </header>
+  </div>
+
+  <nav class="secnav" aria-label="Sections">
+    <div class="wrap">
+      <a href="#simulator">Simulator</a>
+      <a href="#timing">Failover timing</a>
+      <a href="#chains">The two chains</a>
+      <a href="#rules">Rules that never bend</a>
+      <a href="#config">Config</a>
+      <a href="#live">Right now</a>
+    </div>
+  </nav>
+
+  <!-- ============ Simulator ============ -->
+  <section class="fx" id="simulator">
+    <div class="wrap">
+      <h2>Simulator</h2>
+      <p class="lede">Choose a situation, then press <b>Play</b>, or step with <b>Next</b> and the ← → keys.
+        Each situation has its own link, so you can send someone straight to it.</p>
+      <div class="sim">
+        <div class="picker" id="picker" role="group" aria-label="Situations"></div>
+        <div class="stagebox">
+          <div class="board">
+            <span class="badge scen-badge" id="scBadge"></span>
+            <svg id="dia" viewBox="0 0 900 560" role="img" aria-labelledby="diaT">
+              <title id="diaT">How www.nebuladns.net reaches an edge</title>
+              <g id="g-edges"></g><g id="g-nodes"></g><g id="g-recs"></g><g id="g-marks"></g>
+            </svg>
+          </div>
+          <div class="ctrl">
+            <button class="cbtn" id="prev" type="button">← Previous</button>
+            <button class="cbtn pri" id="play" type="button">▶ Play</button>
+            <button class="cbtn" id="next" type="button">Next →</button>
+            <div class="sdots" id="sdots" role="group" aria-label="Steps"></div>
+          </div>
+          <div class="stepv" aria-live="polite">
+            <div>
+              <div class="when" id="when"></div>
+              <h3 id="stitle"></h3>
+              <p id="stext"></p>
+              <div class="plan-note" id="pnote" hidden></div>
+            </div>
+            <div class="side">
+              <div class="box"><b>dig www.nebuladns.net</b><pre id="dig"></pre></div>
+              <div class="box"><b>In your browser</b><pre id="browser"></pre></div>
+              <div class="box"><b>Signals (metrics)</b><pre id="sig"></pre></div>
+              <div class="box"><b>Alert rules that fire</b><div id="alerts"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Timing ============ -->
+  <section class="fx" id="timing">
+    <div class="wrap">
+      <h2>Failover timing</h2>
+      <p class="lede">How long until a new visitor lands on a working edge? The sliders start at the settings live
+        on ns1 for <code>edge.pop0.uk</code>. Drag them to see what a faster, or safer, setup costs.</p>
+      <div class="tabs2" role="group" aria-label="Direction">
+        <button type="button" id="tFo" aria-pressed="true">Failover: lon1 dies</button>
+        <button type="button" id="tFb" aria-pressed="false">Failback: lon1 recovers</button>
+      </div>
+      <div class="calc">
+        <div id="sliders"></div>
+        <div>
+          <div class="tbars" id="tbars"></div>
+          <div class="total"><span class="big" id="tTotal"></span><span class="mut" id="tNote"></span></div>
+          <p class="footnote" id="tExtra"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Chains ============ -->
+  <section class="fx" id="chains">
+    <div class="wrap">
+      <h2>The two chains (and the one already live)</h2>
+      <p class="lede">Failover is only as good as its weakest link, so every link has a backup. The edge chain
+        runs today. The controller and reviewer chains are built and tested, and switch on with PR #117.</p>
+      <div class="chains">
+        <div class="chain">
+          <span class="badge live">LIVE</span>
+          <h3>Edges: where visitors go</h3>
+          <div class="links"><span class="first">lon1</span><em>→</em><span>lon2</span><em>→</em><span>bru1</span><em>→</em><span class="end">last good answer</span></div>
+          <p>lon1 serves while it's up. If it fails, <code>edge.pop0.uk</code> moves to lon2. If lon2 is down too,
+            it moves to bru1 in Brussels. If every edge is down, the record keeps its last good answer, because
+            deleting it would turn an outage into a DNS error.</p>
+          <p>Each step needs 3 failed probes in a row (10 s apart), and coming home needs 3 good ones plus a 30 s soak.</p>
+        </div>
+        <div class="chain">
+          <span class="badge plan">PLANNED</span>
+          <h3>Controllers: who writes the record</h3>
+          <div class="links"><span class="first">ns1</span><em>→</em><span>ns2</span><em>→</em><span class="end">more nodes</span></div>
+          <p>Today only ns1 writes <code>edge.pop0.uk</code>. If ns1 is down, the record stays where it is, which is
+            fine until an edge also fails. With <code>[ha]</code>, ns2 runs the same config and plans read-only, takes
+            over after 3 missed or unhealthy heartbeats, and hands back once ns1 has been healthy for 3 in a row.</p>
+        </div>
+        <div class="chain">
+          <span class="badge plan">PLANNED</span>
+          <h3>Reviewers: who may question a move</h3>
+          <div class="links"><span class="first">Opus 5.5</span><em>→</em><span>Sonnet 5.5</span><em>→</em><span>Haiku 5.5</span><em>→</em><span class="end">rules alone</span></div>
+          <p>Before a move, an AI reviewer that thinks like an SRE checks evidence the rules can't weigh, such as
+            a backup that's up but returning 502. All three models share one 25 s deadline. If none answers,
+            the rule-based plan goes ahead unchanged. The reviewer can delay a move; it can never block one.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Rules ============ -->
+  <section class="fx" id="rules">
+    <div class="wrap">
+      <h2>Rules that never bend</h2>
+      <p class="lede">These are in code. No setting, model answer or busy operator gets past them.</p>
+      <table class="rules">
+        <thead><tr><th>Rule</th><th>What it prevents</th><th>Status</th><th>Where to see it</th></tr></thead>
+        <tbody id="rulesBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ Config ============ -->
+  <section class="fx" id="config">
+    <div class="wrap">
+      <h2>Config</h2>
+      <p class="lede">The first tab is the live config for <code>edge.pop0.uk</code> on ns1, with the secrets left out
+        (they come from the environment, never the file). The second is what PR #117 adds on top.</p>
+      <div class="cfgtabs">
+        <button type="button" class="t" id="cfgLive" aria-pressed="true">Live on ns1</button>
+        <button type="button" class="t" id="cfgPlan" aria-pressed="false">Planned additions</button>
+        <button type="button" class="cbtn" id="copyBtn">Copy</button>
+      </div>
+      <pre class="cfg" id="cfg"></pre>
+    </div>
+  </section>
+
+  <!-- ============ Live ============ -->
+  <section class="fx" id="live">
+    <div class="wrap">
+      <h2>Right now</h2>
+      <p class="lede">Checked from your browser when you opened this page, and every 30 seconds after.</p>
+      <div class="livebar panel" style="padding:1.2rem;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)">
+        <div><div class="k">www.nebuladns.net →</div><div class="v" id="lvChain">…</div></div>
+        <div><div class="k">This page came from</div><div class="v" id="lvPop">…</div></div>
+        <div><div class="k">lon1 /healthz</div><div class="v" id="lv-lon1">…</div></div>
+        <div><div class="k">lon2 /healthz</div><div class="v" id="lv-lon2">…</div></div>
+        <div><div class="k">bru1 /healthz</div><div class="v" id="lv-bru1">…</div></div>
+      </div>
+      <p class="footnote">Want the long version? <a href="../blog/dns-failover-journey/">Follow one request through a DNS failover</a>
+        walks through a real drill, stop by stop.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <span>NebulaDNS · Apache-2.0 · Sponsored by <a href="https://www.workstation.co.uk/en" rel="noopener noreferrer">Workstation</a></span>
+    <span class="links">
+      <a href="../">Home</a><a href="../blog/">Blog</a>
+      <a href="https://github.com/bwalia/nebuladns/tree/main/crates/nebula-dns-failover">Source</a>
+      <a href="https://github.com/bwalia/nebuladns">GitHub</a>
+    </span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- diagram ---------- */
+  const N = {
+    user:   { x: 20,  y: 40,  w: 125, h: 58, t: "You", s: "browser" },
+    res:    { x: 180, y: 40,  w: 135, h: 58, t: "Resolver", s: "caches by TTL" },
+    cf:     { x: 350, y: 18,  w: 300, h: 132, t: "Cloudflare DNS", s: "zones nebuladns.net, pop0.uk" },
+    lon1:   { x: 720, y: 18,  w: 165, h: 60, t: "lon1", s: "London · primary" },
+    lon2:   { x: 720, y: 102, w: 165, h: 60, t: "lon2", s: "London · secondary" },
+    bru1:   { x: 720, y: 186, w: 165, h: 60, t: "bru1", s: "Brussels · fallback" },
+    ns1:    { x: 250, y: 300, w: 175, h: 66, t: "ns1 controller", s: "72.62.211.28 · writer" },
+    ns2:    { x: 495, y: 300, w: 175, h: 66, t: "ns2 controller", s: "85.190.106.88 · standby" },
+    opus:   { x: 20,  y: 470, w: 160, h: 60, t: "Opus 5.5", s: "reviewer 1" },
+    sonnet: { x: 205, y: 470, w: 160, h: 60, t: "Sonnet 5.5", s: "reviewer 2" },
+    haiku:  { x: 390, y: 470, w: 160, h: 60, t: "Haiku 5.5", s: "reviewer 3" },
+    det:    { x: 575, y: 470, w: 310, h: 60, t: "Rule-based plan", s: "always there, never blocked" },
+  };
+  const P = (n, side) => { const b = N[n];
+    return side === "r" ? [b.x + b.w, b.y + b.h / 2] : side === "l" ? [b.x, b.y + b.h / 2] : side === "t" ? [b.x + b.w / 2, b.y] : [b.x + b.w / 2, b.y + b.h]; };
+  const E = {
+    "user-res": ["M", P("user", "r"), "L", P("res", "l")],
+    "res-cf": ["M", P("res", "r"), "L", [350, 69]],
+    "user-lon1": ["M", [60, 98], "C", [60, 250], [640, 250], [720, 48]],
+    "user-lon2": ["M", [85, 98], "C", [85, 262], [650, 262], [720, 132]],
+    "user-bru1": ["M", [110, 98], "C", [110, 272], [660, 272], [720, 216]],
+    "ns1-cf": ["M", [338, 300], "L", [440, 150]],
+    "ns2-cf": ["M", [582, 300], "L", [560, 150]],
+    "ns1-pops": ["M", [425, 320], "C", [560, 280], [640, 140], [720, 70]],
+    "ns2-pops": ["M", [670, 326], "C", [700, 326], [700, 230], [720, 230]],
+    "hb": ["M", P("ns1", "r"), "L", P("ns2", "l")],
+    "ctl-ai": ["M", [300, 366], "L", [100, 470]],
+    "opus-sonnet": ["M", P("opus", "r"), "L", P("sonnet", "l")],
+    "sonnet-haiku": ["M", P("sonnet", "r"), "L", P("haiku", "l")],
+    "haiku-det": ["M", P("haiku", "r"), "L", P("det", "l")],
+  };
+  const path = (a) => a.map(p => Array.isArray(p) ? p.join(" ") : p).join(" ");
+  const IP = { lon1: "195.20.255.201", lon2: "85.190.106.189", bru1: "207.175.19.167" };
+  const CITY = { lon1: "London", lon2: "London", bru1: "Brussels" };
+
+  /* ---------- scenarios ---------- */
+  // pops: up|down|warn; ns1/ns2: active|passive|down|warn|planned; edge: which POP edge.pop0.uk points at;
+  // ai: planned|idle|active|up|down|warn per backend; hot/ok/bad: edge ids; chg: record just changed.
+  const LIVEAI = { opus: "planned", sonnet: "planned", haiku: "planned", det: "planned" };
+  const base = { lon1: "up", lon2: "up", bru1: "up", ns1: "active", ns2: "planned", edge: "lon1", ai: LIVEAI,
+                 hot: [], bad: [], on: ["user-res", "res-cf", "ns1-cf", "ns1-pops"], chg: false, cached: false };
+  const st = (o) => ({ ...base, ...o, ai: { ...base.ai, ...(o.ai || {}) } });
+  const PLANNED = { ns2: "passive", ai: { opus: "idle", sonnet: "idle", haiku: "idle", det: "idle" } };
+  const stp = (o) => st({ ...PLANNED, ...o, ai: { ...PLANNED.ai, ...(o.ai || {}) }, on: [...base.on, "hb", "ns2-pops", "ns2-cf"].concat(o.on || []) });
+
+  const SC = [
+    { g: "Edges", id: "steady", kind: "live", name: "A normal day", steps: [
+      { t: "every 10 s", h: "lon1 serves, ns1 keeps watching",
+        p: "Every 10 seconds ns1 probes each edge's /healthz and fetches a few real sites from each edge's own IP. The plan (lon1) already matches the record, so nothing is written. A steady day costs zero DNS changes.",
+        s: st({ hot: ["ns1-pops"], ok: ["user-lon1"] }),
+        sig: "pop_up{lon1}=1 pop_up{lon2}=1 pop_up{bru1}=1\ndns_apply_total{result=\"noop\"} +1 per round" } ] },
+    { g: "Edges", id: "lon1-down", kind: "live", name: "lon1 goes dark", steps: [
+      { t: "t = 0 s", h: "lon1 stops answering",
+        p: "Anyone whose resolver still has the old answer cached is sent to lon1 and gets an error. That window is what the rest of this story is about shortening.",
+        s: st({ lon1: "down", bad: ["user-lon1"], hot: ["ns1-pops"] }), browser: "lon1 → connection timed out",
+        sig: "probe failure 1 of 3 for lon1" },
+      { t: "t ≈ 20–33 s", h: "Third strike: lon1 is down",
+        p: "One failed probe could be a blip, so it takes 3 in a row, 10 seconds apart. On the third, lon1 is marked down and the plan becomes lon2.",
+        s: st({ lon1: "down", bad: ["user-lon1"], hot: ["ns1-pops"] }), browser: "still failing for cached visitors",
+        sig: "pop_up{lon1}=0\nstate: primary → secondary", alerts: ["NebulaDNSFailoverPopDown"] },
+      { t: "same round", h: "ns1 rewrites one record",
+        p: "Only edge.pop0.uk changes: lon1.pop0.uk becomes lon2.pop0.uk. www.nebuladns.net still says CNAME edge.pop0.uk, exactly as before. Every site behind this edge moves in the same write.",
+        s: st({ lon1: "down", edge: "lon2", bad: ["user-lon1"], hot: ["ns1-cf"], chg: true }), browser: "new lookups get lon2",
+        sig: "dns_apply_total{result=\"applied\"} +1\ntransitions_total{to=\"secondary\"} +1", alerts: ["NebulaDNSFailoverPopDown"] },
+      { t: "+ up to 60 s", h: "Caches catch up",
+        p: "Resolvers that cached the old answer keep it until its 60-second TTL runs out, then ask again and get lon2. Within about a minute everyone is on lon2.",
+        s: st({ lon1: "down", edge: "lon2", ok: ["user-lon2"] }), browser: "page loads from lon2 (x-wsl-pop: lon2)",
+        sig: "serving: lon2.pop0.uk.", alerts: ["NebulaDNSFailoverPopDown"] } ] },
+    { g: "Edges", id: "two-down", kind: "live", name: "lon1 and lon2 both down", steps: [
+      { t: "t ≈ 20–33 s", h: "Both London edges fail their checks",
+        p: "Both London edges fail 3 probes in a row. The secondary can't take over, so the controller walks the fallback list: bru1 in Brussels is next, and it's healthy.",
+        s: st({ lon1: "down", lon2: "down", bad: ["user-lon1", "user-lon2"], hot: ["ns1-pops"] }), browser: "cached visitors get errors",
+        sig: "pop_up{lon1}=0 pop_up{lon2}=0 pop_up{bru1}=1", alerts: ["NebulaDNSFailoverPopDown"] },
+      { t: "same round", h: "edge.pop0.uk → bru1.pop0.uk",
+        p: "One write again. The fallback is chosen in the same round, so a double failure takes no longer to fix than a single one.",
+        s: st({ lon1: "down", lon2: "down", edge: "bru1", bad: ["user-lon1", "user-lon2"], hot: ["ns1-cf"], chg: true }), browser: "new lookups get bru1",
+        sig: "dns_apply_total{result=\"applied\"} +1", alerts: ["NebulaDNSFailoverPopDown"] },
+      { t: "+ up to 60 s", h: "Served from Brussels",
+        p: "After one TTL everyone is on bru1. Pages come from Brussels instead of London, and everything still works.",
+        s: st({ lon1: "down", lon2: "down", edge: "bru1", ok: ["user-bru1"] }), browser: "page loads from bru1 (x-wsl-pop: bru1)",
+        sig: "serving: bru1.pop0.uk.", alerts: ["NebulaDNSFailoverPopDown"] } ] },
+    { g: "Edges", id: "all-down", kind: "live", name: "Every edge is down", steps: [
+      { t: "t ≈ 20–33 s", h: "Nothing healthy to move to",
+        p: "The controller fails open: edge.pop0.uk keeps its last good answer. An empty or deleted record would turn an edge outage into a DNS error for every site, and make recovery slower once an edge comes back.",
+        s: st({ lon1: "down", lon2: "down", bru1: "down", bad: ["user-lon1"], hot: ["ns1-pops"] }), browser: "errors until an edge recovers",
+        sig: "pop_up{*}=0\nboth_down fail-open: keep lon1.pop0.uk.", alerts: ["NebulaDNSFailoverBothPopsDown", "NebulaDNSFailoverPopDown"] },
+      { t: "first edge back", h: "The first edge to recover gets the traffic",
+        p: "As soon as any edge passes 3 probes in a row, the normal rules apply again.",
+        s: st({ lon1: "down", lon2: "up", bru1: "down", edge: "lon2", hot: ["ns1-cf"], chg: true }), browser: "lon2 serves again",
+        sig: "dns_apply_total{result=\"applied\"} +1" } ] },
+    { g: "Edges", id: "failback", kind: "live", name: "lon1 recovers (failback)", steps: [
+      { t: "t = 0 s", h: "lon1 answers again",
+        p: "Traffic stays on lon2 for now. A half-repaired edge that answers once and falls over again would cost two flips and two cache tails, so failback is deliberately slower than failover.",
+        s: st({ edge: "lon2", ok: ["user-lon2"], hot: ["ns1-pops"] }), browser: "still on lon2",
+        sig: "good probe 1 of 3 for lon1" },
+      { t: "t ≈ 20–30 s", h: "Three good probes, then a 30 s soak",
+        p: "lon1 is marked up after 3 good probes in a row, then has to stay up for 30 more seconds.",
+        s: st({ edge: "lon2", ok: ["user-lon2"], hot: ["ns1-pops"] }), browser: "still on lon2",
+        sig: "pop_up{lon1}=1, soaking 30 s" },
+      { t: "t ≈ 50–70 s", h: "edge.pop0.uk → lon1.pop0.uk",
+        p: "The soak is over and lon1 is still healthy, so the record goes home. A minute later every cache has followed.",
+        s: st({ edge: "lon1", hot: ["ns1-cf"], ok: ["user-lon1"], chg: true }), browser: "page loads from lon1",
+        sig: "transitions_total{to=\"primary\"} +1" } ] },
+    { g: "Edges", id: "blip", kind: "live", name: "lon1 blips once", steps: [
+      { t: "t = 0 s", h: "One probe times out",
+        p: "A single slow answer, a dropped packet, a GC pause. The strike counter goes to 1.",
+        s: st({ lon1: "warn", hot: ["ns1-pops"], ok: ["user-lon1"] }), browser: "page loads normally",
+        sig: "probe failure 1 of 3 for lon1" },
+      { t: "t = 10 s", h: "Next probe is fine: nothing happens",
+        p: "The counter resets. No DNS write, no cache tail, no alert. This is why it takes three strikes: flipping on every blip would cause more downtime than it saves.",
+        s: st({ hot: ["ns1-pops"], ok: ["user-lon1"] }), browser: "page loads normally",
+        sig: "dns_apply_total{result=\"noop\"}" } ] },
+    { g: "Controllers", id: "ns1-down", kind: "mix", name: "ns1 controller dies", steps: [
+      { t: "today", h: "No controller, so the record stays put",
+        p: "The edges keep serving: the record still points at lon1, and DNS answers come from Cloudflare, not from ns1. What's lost is the ability to fail over. If lon1 also failed now, nothing would move the record until ns1 came back.",
+        s: st({ ns1: "down", bad: ["ns1-cf", "ns1-pops"], ok: ["user-lon1"] }), browser: "page loads normally (from lon1)",
+        sig: "nebula-dns-failover on ns1: down", alerts: ["NebulaDNSFailoverControllerDown"] },
+      { t: "with [ha]", h: "ns2 takes over after 3 missed heartbeats", plan: true,
+        p: "ns2 has been probing and planning read-only the whole time. When 3 heartbeats in a row to ns1 fail, it becomes the writer, with its own Cloudflare token.",
+        s: stp({ ns1: "down", ns2: "active", bad: ["ns1-cf", "ns1-pops", "hb"], hot: ["ns2-cf"], ok: ["user-lon1"] }), browser: "page loads normally",
+        sig: "ha_active{ns2}=1", alerts: ["NebulaDNSFailoverPeerDown"] },
+      { t: "with [ha], later", h: "lon1 fails while ns1 is still down", plan: true,
+        p: "ns2 handles it exactly as ns1 would have. Two failures at once, and the site still moves.",
+        s: stp({ ns1: "down", ns2: "active", lon1: "down", edge: "lon2", bad: ["ns1-cf", "ns1-pops", "hb", "user-lon1"], hot: ["ns2-cf"], ok: ["user-lon2"], chg: true }), browser: "page loads from lon2",
+        sig: "dns_apply_total{result=\"applied\"} on ns2" } ] },
+    { g: "Controllers", id: "handback", kind: "plan", name: "ns1 comes back (hand-back)", steps: [
+      { t: "t = 0 s", h: "ns1 restarts and sees ns2 writing",
+        p: "ns1 is the preferred node, but it doesn't grab the role back. It sees ns2 active and healthy, and waits, so two writers never overlap.",
+        s: stp({ ns1: "passive", ns2: "active", hot: ["hb"], ok: ["user-lon1"] }), browser: "page loads normally",
+        sig: "ns1: passive, waiting for ns2 to hand back" },
+      { t: "t ≈ 30 s", h: "ns2 yields after 3 healthy heartbeats from ns1",
+        p: "Waiting for 3 in a row stops a flapping ns1 from bouncing the writer role around.",
+        s: stp({ ns1: "passive", ns2: "passive", hot: ["hb"], ok: ["user-lon1"] }), browser: "page loads normally",
+        sig: "ns2: active → passive" },
+      { t: "next round", h: "ns1 writes again",
+        p: "The gap with no writer is at most one round (10 s), during which no DNS change was pending anyway.",
+        s: stp({ hot: ["ns1-cf"], ok: ["user-lon1"] }), browser: "page loads normally",
+        sig: "ha_active{ns1}=1 ha_active{ns2}=0" } ] },
+    { g: "AI reviewer", id: "broken-backup", kind: "plan", name: "Backup is up but can't serve", steps: [
+      { t: "t ≈ 30 s", h: "lon1 down, and lon2 returns 502 for real sites",
+        p: "lon2's /healthz says 200, so the rules alone would fail over to it. But the serve checks, which fetch real customer sites at lon2's IP, have returned 502 three rounds in a row. Moving there would swap one outage for another.",
+        s: stp({ lon1: "down", lon2: "warn", bad: ["user-lon1"], hot: ["ctl-ai"], ai: { opus: "active" } }), browser: "cached visitors get errors",
+        sig: "pop_up{lon2}=1\nserve_check_success{lon2}=0 (3 rounds)", alerts: ["NebulaDNSFailoverPopDown"] },
+      { t: "+ 3 s", h: "The reviewer holds for up to 3 minutes and pages a human",
+        p: "Opus answers \"hold\", with confidence 0.78. The guardrails allow it only because the destination is failing its own checks. The hold is capped at 3 minutes, once per 30 minutes, and pages the on-call engineer.",
+        s: stp({ lon1: "down", lon2: "warn", bad: ["user-lon1"], ai: { opus: "up" } }), browser: "errors continue, a human is paged",
+        sig: "agent_directives_active{kind=\"hold\"}=1", alerts: ["NebulaDNSFailoverPopDown", "NebulaDNSFailoverAgentHolding (page)"] },
+      { t: "after the hold", h: "The plan wins anyway",
+        p: "A hold can delay a move but never cancel one. If nobody has fixed lon2 by then, the failover goes ahead. With three edges, the controller could also be told to skip lon2 and use bru1.",
+        s: stp({ lon1: "down", lon2: "warn", edge: "lon2", bad: ["user-lon1"], hot: ["ns1-cf"], chg: true }), browser: "lon2 (whatever state it's in)",
+        sig: "directive expired → dns_apply_total{result=\"applied\"}" } ] },
+    { g: "AI reviewer", id: "opus-down", kind: "plan", name: "Opus is overloaded mid-failover", steps: [
+      { t: "t ≈ 30 s", h: "Opus returns 529",
+        p: "The chain moves on at once, inside the same 25-second deadline.",
+        s: stp({ lon1: "down", bad: ["user-lon1"], hot: ["ctl-ai", "opus-sonnet"], ai: { opus: "down", sonnet: "active" } }), browser: "cached visitors get errors",
+        sig: "agent_backend_requests_total{opus,result=\"api_error\"} +1" },
+      { t: "+ 3 s", h: "Sonnet agrees: proceed. DNS moves",
+        p: "The decision record shows the path opus=api_error → sonnet=ok. After 2 failures Opus is circuit-broken, so the next reviews skip it without waiting.",
+        s: stp({ lon1: "down", edge: "lon2", bad: ["user-lon1"], hot: ["ns1-cf"], ok: ["user-lon2"], ai: { opus: "down", sonnet: "up" }, chg: true }), browser: "page loads from lon2",
+        sig: "agent_backend_breaker_state{opus}=open", alerts: ["NebulaDNSFailoverAgentBackendOpen (after 10 min)"] },
+      { t: "+ 1 min", h: "One trial call",
+        p: "After the cooldown, one request goes back to Opus. If it works, the breaker closes. If not, it waits twice as long next time, up to 10 minutes.",
+        s: stp({ edge: "lon2", ok: ["user-lon2"], ai: { opus: "warn", sonnet: "up" } }), browser: "page loads from lon2",
+        sig: "agent_backend_breaker_state{opus}=half-open" } ] },
+    { g: "AI reviewer", id: "claude-down", kind: "plan", name: "Every Claude model is down", steps: [
+      { t: "t ≈ 30 s", h: "Opus, Sonnet and Haiku all fail",
+        p: "Each gets what's left of the 25-second budget. When the last one fails, the chain is exhausted.",
+        s: stp({ lon1: "down", bad: ["user-lon1", "opus-sonnet", "sonnet-haiku"], hot: ["haiku-det"], ai: { opus: "down", sonnet: "down", haiku: "down", det: "active" } }), browser: "cached visitors get errors",
+        sig: "agent_chain_exhausted_total +1", alerts: ["NebulaDNSFailoverAgentChainExhausted"] },
+      { t: "≤ 25 s later", h: "The rules decide, as they do today",
+        p: "edge.pop0.uk moves to lon2 exactly as it would with no reviewer at all. Once every breaker is open, later reviews are skipped outright and add no delay.",
+        s: stp({ lon1: "down", edge: "lon2", bad: ["user-lon1"], hot: ["ns1-cf"], ok: ["user-lon2"], ai: { opus: "down", sonnet: "down", haiku: "down", det: "up" }, chg: true }), browser: "page loads from lon2",
+        sig: "agent_decisions_total{outcome=\"fallback\"}" } ] },
+  ];
+
+  const RULES = [
+    ["Never point at an edge that is down", "Swapping an outage for a worse one", "live", "policy.rs · pop_up"],
+    ["Three strikes before failover, three good probes plus a 30 s soak before failback", "Flapping on a single blip", "live", "consecutive_fail · consecutive_ok · failback_delay"],
+    ["When every edge is down, keep the last good answer", "A deleted record turning an outage into a DNS error", "live", "NebulaDNSFailoverBothPopsDown"],
+    ["Fallbacks are tried in a fixed order: lon2, then bru1", "Surprise destinations", "live", "fallbacks = [\"bru1\"]"],
+    ["Manual overrides beat everything, and go stale loudly", "Automation fighting an operator", "live", "NebulaDNSFailoverManualOverrideStale"],
+    ["Only the active controller writes; the others plan read-only", "Two controllers fighting over one record", "plan", "ha_active"],
+    ["Never move traffic to an edge failing its serve checks", "The \"up but 502\" backup", "plan", "target_serve_failing"],
+    ["An AI-initiated move needs evidence: a serve-check streak or flapping", "Moves on a hunch", "plan", "no_evidence"],
+    ["Confidence at least 0.7; at most 6 AI actions an hour", "Weak or runaway decisions", "plan", "low_confidence · action_rate_limit"],
+    ["A hold lasts at most 3 minutes, once per 30 minutes, and pages a human", "The AI sitting on an outage", "plan", "hold_cooldown · AgentHolding"],
+    ["One 25 s deadline for the whole model chain, then the rules stand", "A slow model holding up failover", "plan", "agent_chain_exhausted_total"],
+  ];
+
+  /* ---------- render ---------- */
+  let cur = 0, step = 0, timer = null;
+  const picker = $("picker");
+  const KIND = { live: ["live", "LIVE"], plan: ["plan", "PLANNED"], mix: ["mix", "TODAY + PLANNED"] };
+  let lastG = "";
+  picker.innerHTML = SC.map((s, i) => {
+    const head = s.g !== lastG ? `<h3>${esc(s.g.toUpperCase())}</h3>` : "";
+    lastG = s.g;
+    const [c, l] = KIND[s.kind];
+    return `${head}<button type="button" class="sc" id="sc-${s.id}" data-i="${i}" aria-pressed="false"><span>${esc(s.name)}</span><span class="badge ${c}">${l === "TODAY + PLANNED" ? "MIX" : l}</span></button>`;
+  }).join("");
+  $("rulesBody").innerHTML = RULES.map(([r, w, k, m]) =>
+    `<tr><td>${esc(r)}</td><td data-l="Prevents">${esc(w)}</td><td><span class="badge ${k}">${k === "live" ? "LIVE" : "PLANNED"}</span></td><td data-l="See it"><code>${esc(m)}</code></td></tr>`).join("");
+
+  const node = (id, cls) => { const b = N[id];
+    return `<g class="n ${cls}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10"/><text class="t" x="${b.x + 12}" y="${b.y + 25}">${esc(b.t)}</text><text class="s" x="${b.x + 12}" y="${b.y + 45}">${esc(b.s)}</text></g>`; };
+  const xmark = (id) => { const b = N[id], x = b.x + b.w - 24, y = b.y + 11; return `<path class="xm" d="M${x} ${y}l12 12M${x + 12} ${y}l-12 12"/>`; };
+
+  function draw() {
+    const sc = SC[cur], S = sc.steps[step], s = S.s;
+    const ok = s.ok || [];
+    $("g-edges").innerHTML = Object.entries(E).map(([k, a]) => {
+      let cls = s.bad.includes(k) ? "bad" : s.hot.includes(k) ? "hot" : ok.includes(k) ? "ok" : s.on.includes(k) ? "on" : "";
+      return `<path class="e ${cls}" d="${path(a)}"/>`;
+    }).join("") +
+      `<text class="lbl" x="440" y="240" text-anchor="middle">writes edge.pop0.uk</text>
+       <text class="lbl" x="612" y="300" text-anchor="end">probes every 10 s</text>
+       <text class="lbl" x="${N.ns1.x + 178}" y="${N.ns1.y + 28}" ${s.ns2 === "planned" ? 'opacity=".45"' : ""}>heartbeat</text>
+       <text class="lbl" x="120" y="430" ${s.ai.opus === "planned" ? 'opacity=".45"' : ""}>review a move</text>
+       <text class="lbl" x="60" y="288">your HTTPS request</text>
+       <text class="lbl" x="${N[s.edge].x + 4}" y="${N[s.edge].y + N[s.edge].h + 13}" style="fill:var(--ok)">▲ edge.pop0.uk points here</text>`;
+    const pc = (id) => s[id] === "down" ? "down" : s[id] === "warn" ? "warn" : s.edge === id ? "serving" : "up";
+    const cc = (v) => ({ active: "active", passive: "up", down: "down", warn: "warn", planned: "planned" })[v];
+    const ac = (v) => ({ planned: "planned", idle: "idle", active: "active", up: "up", down: "down", warn: "warn" })[v];
+    $("g-nodes").innerHTML = [node("user", "up"), node("res", "up"), node("cf", "up"),
+      node("lon1", pc("lon1")), node("lon2", pc("lon2")), node("bru1", pc("bru1")),
+      node("ns1", cc(s.ns1)), node("ns2", cc(s.ns2)),
+      node("opus", ac(s.ai.opus)), node("sonnet", ac(s.ai.sonnet)), node("haiku", ac(s.ai.haiku)), node("det", ac(s.ai.det))].join("");
+    const tgt = s.edge + ".pop0.uk.";
+    $("g-recs").innerHTML = `<text class="rec" x="${N.cf.x + 12}" y="${N.cf.y + 82}">www → edge.pop0.uk.   300</text>
+      <text class="rec ${s.chg ? "chg" : ""}" x="${N.cf.x + 12}" y="${N.cf.y + 108}">edge → ${tgt}${" ".repeat(Math.max(1, 15 - tgt.length))}60</text>`;
+    $("g-marks").innerHTML = ["lon1", "lon2", "bru1", "ns1", "ns2"].filter(k => s[k] === "down").map(xmark).join("") +
+      ["opus", "sonnet", "haiku"].filter(k => s.ai[k] === "down").map(xmark).join("");
+
+    const [c, l] = KIND[sc.kind];
+    $("scBadge").className = `badge scen-badge ${S.plan ? "plan" : c}`;
+    $("scBadge").textContent = S.plan ? "PLANNED" : l;
+    $("when").textContent = `Step ${step + 1} of ${sc.steps.length} · ${S.t}`;
+    $("stitle").textContent = S.h;
+    $("stext").textContent = S.p;
+    const isPlan = S.plan || sc.kind === "plan";
+    $("pnote").hidden = !isPlan;
+    $("pnote").innerHTML = isPlan ? 'This step needs <a href="https://github.com/bwalia/nebuladns/pull/117">PR #117</a> (controller HA and the AI reviewer), which isn\'t switched on yet. Today the rules alone decide.' : "";
+    $("dig").textContent = `www.nebuladns.net  CNAME  edge.pop0.uk\nedge.pop0.uk       CNAME  ${s.edge}.pop0.uk\n${(s.edge + ".pop0.uk").padEnd(18)} A      ${IP[s.edge]}`;
+    $("browser").textContent = S.browser || `page loads from ${s.edge} (${CITY[s.edge]})`;
+    $("sig").textContent = S.sig || "";
+    const al = S.alerts || [];
+    $("alerts").innerHTML = al.length ? al.map(a => `<div class="alert">${esc(a)}</div>`).join("") : '<span class="none">none</span>';
+    $("sdots").innerHTML = sc.steps.map((_, i) => `<button type="button" class="sdot" data-s="${i}" aria-label="Step ${i + 1}" aria-current="${i === step}">${i + 1}</button>`).join("");
+    $("prev").disabled = step === 0;
+    $("next").disabled = step === sc.steps.length - 1;
+    for (const b of picker.querySelectorAll(".sc")) b.setAttribute("aria-pressed", String(+b.dataset.i === cur));
+  }
+  function stop() { clearInterval(timer); timer = null; $("play").textContent = "▶ Play"; }
+  function pick(i, s = 0, push) {
+    cur = i; step = s; draw();
+    if (push) { try { history.replaceState(null, "", "#" + SC[i].id); } catch (e) {} }
+  }
+  picker.addEventListener("click", e => { const b = e.target.closest(".sc"); if (b) { stop(); pick(+b.dataset.i, 0, true); } });
+  $("sdots").addEventListener("click", e => { const b = e.target.closest(".sdot"); if (b) { stop(); step = +b.dataset.s; draw(); } });
+  $("prev").addEventListener("click", () => { stop(); if (step > 0) { step--; draw(); } });
+  $("next").addEventListener("click", () => { stop(); if (step < SC[cur].steps.length - 1) { step++; draw(); } });
+  $("play").addEventListener("click", () => {
+    if (timer) return stop();
+    if (step === SC[cur].steps.length - 1) step = 0;
+    draw(); $("play").textContent = "❚❚ Pause";
+    timer = setInterval(() => { if (step < SC[cur].steps.length - 1) { step++; draw(); } else stop(); }, reduce ? 4500 : 3400);
+  });
+  addEventListener("keydown", e => {
+    if (e.target.closest("input, textarea, select")) return;
+    const r = $("simulator").getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) return;
+    if (e.key === "ArrowRight") { e.preventDefault(); $("next").click(); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); $("prev").click(); }
+  });
+  function fromHash() {
+    const i = SC.findIndex(s => "#" + s.id === location.hash);
+    if (i >= 0) { pick(i); $("simulator").scrollIntoView({ behavior: reduce ? "auto" : "smooth" }); }
+  }
+  addEventListener("hashchange", fromHash);
+  pick(1);
+  fromHash();
+
+  /* ---------- section nav highlight ---------- */
+  const secs = ["simulator", "timing", "chains", "rules", "config", "live"].map(id => $(id));
+  const navLinks = [...document.querySelectorAll(".secnav a")];
+  function markNav() {
+    let k = 0;
+    secs.forEach((s, i) => { if (s.getBoundingClientRect().top < innerHeight * 0.35) k = i; });
+    navLinks.forEach((a, i) => a.setAttribute("aria-current", String(i === k)));
+  }
+  addEventListener("scroll", markNav, { passive: true }); markNav();
+
+  /* ---------- timing ---------- */
+  const SL = [
+    ["iv", "Probe interval (s)", 2, 60, 10],
+    ["fail", "Failed probes before down (consecutive_fail)", 1, 10, 3],
+    ["to", "Probe timeout (s)", 1, 10, 3],
+    ["ok", "Good probes before up (consecutive_ok)", 1, 10, 3],
+    ["soak", "Failback soak (failback_delay, s)", 0, 300, 30],
+    ["ttl", "edge.pop0.uk TTL (s)", 60, 600, 60],
+    ["ai", "AI review (s, 0 = off as today; cap 25)", 0, 25, 0],
+  ];
+  $("sliders").innerHTML = SL.map(([k, l, mn, mx, v]) =>
+    `<div class="sl"><label for="r-${k}">${esc(l)}</label><output id="o-${k}" for="r-${k}">${v}${k === "fail" || k === "ok" ? "" : " s"}</output><input type="range" id="r-${k}" min="${mn}" max="${mx}" value="${v}"></div>`).join("");
+  let dir = "fo";
+  const fmt = (s) => { const m = Math.floor(s / 60), r = Math.round(s % 60); return m ? `${m}m ${r}s` : `${r}s`; };
+  function calc() {
+    const v = Object.fromEntries(SL.map(([k]) => [k, +$("r-" + k).value]));
+    for (const [k] of SL) $("o-" + k).textContent = v[k] + (k === "fail" || k === "ok" ? "" : " s");
+    let parts, lo;
+    if (dir === "fo") {
+      parts = [["Detect: strikes in a row", v.fail * v.iv + v.to, "det"], ["AI review", v.ai, "ai"], ["Write the record", 1, ""], ["Resolver caches (up to one TTL)", v.ttl, ""]];
+      lo = (v.fail - 1) * v.iv + 1 + v.ai;
+      $("tNote").textContent = `worst case for a new visitor to reach the next edge (best case ${fmt(lo)})`;
+      $("tExtra").textContent = `If lon2 is down too, bru1 is chosen in the same round, so the time is the same. Today the AI review is off, so the default is 0 s; with PR #117 it adds a few seconds, never more than 25.`;
+    } else {
+      parts = [["Mark up: good probes in a row", v.ok * v.iv, "det"], ["Soak", v.soak, "soak"], ["Next round", v.iv, ""], ["AI review", v.ai, "ai"], ["Resolver caches (up to one TTL)", v.ttl, ""]];
+      lo = (v.ok - 1) * v.iv + v.soak + v.ai;
+      $("tNote").textContent = `worst case until everyone is back on lon1 (best case ${fmt(lo)})`;
+      $("tExtra").textContent = `Failback is slower on purpose: a half-repaired edge that falls over again costs two flips and two cache tails.`;
+    }
+    const total = parts.reduce((a, p) => a + p[1], 0), max = Math.max(...parts.map(p => p[1]), 1);
+    $("tbars").innerHTML = parts.map(([l, s, c]) => `<div class="tbar ${c}"><span>${esc(l)}</span><i style="width:${(s / max * 100).toFixed(1)}%"></i><span>${s}s</span></div>`).join("");
+    $("tTotal").textContent = fmt(total);
+  }
+  $("sliders").addEventListener("input", calc);
+  const setDir = (d) => { dir = d; $("tFo").setAttribute("aria-pressed", String(d === "fo")); $("tFb").setAttribute("aria-pressed", String(d === "fb")); calc(); };
+  $("tFo").addEventListener("click", () => setDir("fo"));
+  $("tFb").addEventListener("click", () => setDir("fb"));
+  calc();
+
+  /* ---------- config ---------- */
+  const CFG_LIVE = `# /etc/nebuladns/dns-failover-cloudflare-pop0-uk.toml on ns1
+# Secrets (CLOUDFLARE_API_TOKEN) come from the environment only.
+listen = "127.0.0.1:9126"
+interval = "10s"
+probe_timeout = "3s"
+consecutive_fail = 3
+consecutive_ok = 3
+failback_delay = "30s"
+ttl = 60                      # Cloudflare free-plan minimum
+
+[provider]
+type = "cloudflare"
+zone_name = "pop0.uk"
+
+[pops.lon1]
+display_name = "London lon1"
+public_ipv4 = "195.20.255.201"
+health_urls = ["https://lon1.pop0.uk/healthz"]
+serve_checks = ["https://www.workstation.co.uk/", "..."]   # metrics only
+
+[pops.lon2]
+display_name = "London lon2"
+public_ipv4 = "85.190.106.189"
+health_urls = ["https://lon2.pop0.uk/healthz"]
+
+[pops.bru1]
+display_name = "Brussels bru1 (GCP europe-west1)"
+public_ipv4 = "207.175.19.167"
+health_urls = ["https://bru1.pop0.uk/healthz"]
+
+[[hostnames]]
+name = "edge.pop0.uk"         # www.nebuladns.net CNAMEs here
+mode = "active-passive"
+primary = "lon1"
+secondary = "lon2"
+fallbacks = ["bru1"]
+record_type = "CNAME"
+proxied = false               # the edges terminate TLS themselves
+cname_targets = { lon1 = "lon1.pop0.uk.", lon2 = "lon2.pop0.uk.", bru1 = "bru1.pop0.uk." }`;
+  const CFG_PLAN = `# Added by PR #117. Same file on ns1 and ns2; only node, priority and the peer change.
+
+[ha]
+cluster = "pop0-uk"
+node = "ns1"                  # "ns2" on the standby
+priority = 0                  # lower = preferred
+takeover_after = 3            # missed heartbeats before the standby writes
+yield_after = 3               # healthy heartbeats before it hands back
+peer_timeout = "3s"
+stale_after = "2m"
+
+[[ha.peers]]
+name = "ns2"
+url = "http://85.190.106.88:9126"
+priority = 1
+
+[agent]
+mode = "shadow"               # off | shadow | act. Shadow records, never writes.
+timeout = "25s"               # whole chain, per review
+min_confidence = 0.7
+max_actions_per_hour = 6
+max_hold = "3m"
+hold_cooldown = "30m"
+breaker_failures = 2
+breaker_cooldown = "1m"
+
+[[agent.backends]]
+name = "opus"
+model = "claude-opus-5-5"
+timeout = "12s"
+
+[[agent.backends]]
+name = "sonnet"
+model = "claude-sonnet-5-5"
+timeout = "8s"
+
+[[agent.backends]]
+name = "haiku"
+model = "claude-haiku-5-5"
+effort = "low"
+timeout = "5s"`;
+  const hl = (t) => esc(t).split("\n").map(line => {
+    const i = line.indexOf("#");
+    const code = i >= 0 ? line.slice(0, i) : line, com = i >= 0 ? line.slice(i) : "";
+    const c2 = code.replace(/^(\s*)([a-z_0-9.]+)(\s*=)/, '$1<span class="k">$2</span>$3').replace(/(&quot;[^&]*?&quot;)/g, '<span class="s">$1</span>');
+    return c2 + (com ? `<span class="c">${com}</span>` : "");
+  }).join("\n");
+  let cfg = CFG_LIVE;
+  const showCfg = (which) => { cfg = which === "live" ? CFG_LIVE : CFG_PLAN; $("cfg").innerHTML = hl(cfg);
+    $("cfgLive").setAttribute("aria-pressed", String(which === "live")); $("cfgPlan").setAttribute("aria-pressed", String(which !== "live")); };
+  $("cfgLive").addEventListener("click", () => showCfg("live"));
+  $("cfgPlan").addEventListener("click", () => showCfg("plan"));
+  showCfg("live");
+  $("copyBtn").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(cfg); $("copyBtn").textContent = "Copied"; }
+    catch (e) { $("copyBtn").textContent = "Select and copy"; }
+    setTimeout(() => { $("copyBtn").textContent = "Copy"; }, 1800);
+  });
+
+  /* ---------- live ---------- */
+  const HZ = { lon1: "https://lon1.pop0.uk/healthz", lon2: "https://lon2.pop0.uk/healthz", bru1: "https://bru1.pop0.uk/healthz" };
+  async function doh(name, type) {
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${name}&type=${type}`, { headers: { Accept: "application/dns-json" }, cache: "no-store" });
+    return (await r.json()).Answer || [];
+  }
+  async function live() {
+    try {
+      const a = await doh("www.nebuladns.net", "A");
+      const chain = a.filter(x => x.type === 5).map(x => x.data.replace(/\.$/, ""));
+      const last = chain[chain.length - 1] || "";
+      const el = $("lvChain");
+      el.textContent = chain.length ? chain.join(" → ") : "no answer";
+      el.className = "v " + (last.startsWith("lon1") ? "ok" : chain.length ? "warn" : "bad");
+    } catch (e) { $("lvChain").textContent = "lookup blocked"; $("lvChain").className = "v bad"; }
+    try {
+      const r = await fetch(location.pathname, { method: "HEAD", cache: "no-store" });
+      const pop = r.headers.get("x-wsl-pop");
+      $("lvPop").textContent = pop ? `${pop} (${CITY[pop] || "edge"})` : "GitHub Pages directly";
+      $("lvPop").className = "v " + (pop ? "ok" : "");
+    } catch (e) { $("lvPop").textContent = "unknown"; }
+    await Promise.all(Object.entries(HZ).map(async ([id, url]) => {
+      const el = $("lv-" + id), t0 = performance.now();
+      try {
+        const r = await fetch(url, { cache: "no-store" });
+        el.textContent = r.ok ? `UP · ${Math.round(performance.now() - t0)} ms` : `DOWN · ${r.status}`;
+        el.className = "v " + (r.ok ? "ok" : "bad");
+      } catch (e) { el.textContent = "unreachable"; el.className = "v bad"; }
+    }));
+  }
+  live(); setInterval(live, 30000);
+})();
+</script>
+</body>
+</html>
