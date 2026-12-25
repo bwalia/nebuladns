@@ -162,6 +162,73 @@
     .timeline li { grid-template-columns: 4rem 1fr; gap: 1.4rem; }
     .timeline li::after { left: calc(4.6rem - 5px); }
   }
+
+  /* ---------- SRE reviewer ---------- */
+  .status-note { display: flex; gap: .8rem; align-items: flex-start; border: 1px solid rgba(251,191,36,.4); background: rgba(251,191,36,.07); border-radius: 12px; padding: .85rem 1rem; margin: 1.2rem 0; font-size: .93rem; color: #e9dfc0; }
+  .status-note b { color: var(--warn); }
+  .mind { list-style: none; padding: 0; margin: 1.2rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .8rem; }
+  .mind li { border: 1px solid var(--line); border-radius: 12px; padding: .9rem 1rem; background: var(--panel); color: #cdd4ee; font-size: .93rem; }
+  .mind li b { display: block; color: var(--ink); margin-bottom: .25rem; font-size: 1rem; }
+  .scen-tabs { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: 1.2rem; }
+  .scen-tabs button { border: 1px solid var(--line-2); background: transparent; color: var(--ink); border-radius: 9px; padding: .5rem .75rem; font: 600 .86rem var(--sans); cursor: pointer; }
+  .scen-tabs button:hover { border-color: var(--accent); }
+  .scen-tabs button[aria-selected="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .scen-tabs button:focus-visible, .stepper button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .pipe { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; margin: 0 0 1.3rem; counter-reset: st; }
+  .pipe .st { position: relative; border: 1px solid var(--line-2); border-radius: 11px; padding: .65rem .7rem; background: #0b0f2c; transition: border-color .3s, background .3s, opacity .3s; min-width: 0; }
+  .pipe .st:not(:last-child)::after { content: "→"; position: absolute; right: -.62rem; top: 50%; transform: translateY(-50%); color: var(--faint); font-family: var(--mono); z-index: 1; }
+  .pipe .st .t { font: 700 .74rem var(--mono); color: var(--muted); }
+  .pipe .st .v { font-weight: 700; font-size: .93rem; margin-top: .2rem; overflow-wrap: anywhere; }
+  .pipe .st .sub { font: 500 .72rem var(--mono); color: var(--faint); margin-top: .2rem; overflow-wrap: anywhere; }
+  .pipe .st[data-s="ok"] { border-color: var(--ok); background: #0b2a24; }
+  .pipe .st[data-s="warn"] { border-color: var(--warn); background: #2a220b; }
+  .pipe .st[data-s="bad"] { border-color: var(--bad); background: #2a0f16; }
+  .pipe .st[data-s="hot"] { border-color: var(--accent); background: #121a4a; }
+  .pipe .st[data-s="off"] { opacity: .4; }
+  .chain { display: flex; gap: .3rem; margin-top: .35rem; flex-wrap: wrap; }
+  .chain i { font: 700 .66rem/1 var(--mono); font-style: normal; padding: .22rem .35rem; border-radius: 5px; border: 1px solid var(--line-2); color: var(--muted); }
+  .chain i[data-s="ok"] { color: var(--ok); border-color: rgba(52,211,153,.5); }
+  .chain i[data-s="bad"] { color: var(--bad); border-color: rgba(248,113,113,.5); text-decoration: line-through; }
+  .chain i[data-s="skip"] { opacity: .45; }
+  .scen-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1.2rem; }
+  .scen-grid h3 { font: 700 .78rem var(--mono); color: var(--muted); margin: 0 0 .5rem; letter-spacing: .02em; }
+  .sig { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: .35rem; font-size: .9rem; }
+  .sig li { display: grid; grid-template-columns: .7rem 1fr; gap: .55rem; align-items: baseline; color: #cdd4ee; min-width: 0; overflow-wrap: anywhere; }
+  .sig li::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--faint); transform: translateY(-.05rem); }
+  .sig li.ok::before { background: var(--ok); } .sig li.bad::before { background: var(--bad); } .sig li.warn::before { background: var(--warn); }
+  .plan { font: 600 .9rem var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: .55rem .7rem; overflow-wrap: anywhere; }
+  .answer { margin: 0; font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .answer .k { color: var(--accent); } .answer .s { color: #c8f7dc; } .answer .n { color: var(--warn); }
+  .guards { list-style: none; padding: 0; margin: 1.2rem 0 0; display: grid; gap: .3rem; font-size: .88rem; }
+  .guards li { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); gap: .4rem; color: #cdd4ee; }
+  .guards li::before { font: 700 .9rem var(--mono); }
+  .guards li.pass::before { content: "✓"; color: var(--ok); }
+  .guards li.fail::before { content: "✗"; color: var(--bad); }
+  .guards li.skip::before { content: "–"; color: var(--faint); }
+  .guards li.fail { color: #fbd5d5; }
+  .guards code { font-size: .8em; }
+  .outcome { margin-top: 1.2rem; border-left: 3px solid var(--ok); background: rgba(52,211,153,.07); border-radius: 0 10px 10px 0; padding: .8rem 1rem; color: #d8f5e9; font-size: .95rem; }
+  .outcome.warn { border-color: var(--warn); background: rgba(251,191,36,.07); color: #f3e7c3; }
+  .outcome.bad { border-color: var(--bad); background: rgba(248,113,113,.07); color: #fbd5d5; }
+  .illus { font-size: .78rem; color: var(--faint); margin-top: .8rem; }
+  .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; margin-top: 1rem; }
+  .modes div { border: 1px solid var(--line); border-radius: 12px; padding: .9rem 1rem; background: var(--panel); font-size: .92rem; color: #cdd4ee; min-width: 0; }
+  .modes b { display: block; font-family: var(--mono); color: var(--ink); margin-bottom: .3rem; }
+  .modes .now { border-color: var(--accent); }
+  .modes .now b::after { content: " · live today"; color: var(--accent); font-weight: 600; font-size: .8rem; }
+  .section h3.sub { font-size: 1.25rem; margin: 2.4rem 0 .4rem; letter-spacing: -.01em; }
+  .twochains { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; margin-top: 1rem; }
+  .twochains .panel { margin-top: 0; }
+  .twochains .row { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin: .6rem 0; font: 600 .82rem var(--mono); }
+  .twochains .row span { border: 1px solid var(--line-2); border-radius: 7px; padding: .3rem .5rem; }
+  .twochains .row span.end { border-color: var(--ok); color: var(--ok); }
+  .twochains .row em { font-style: normal; color: var(--faint); }
+  .twochains p { font-size: .9rem; color: #c3cbe6; margin: 0; }
+  @media (max-width: 760px) {
+    .pipe { grid-template-columns: 1fr; gap: .45rem; }
+    .pipe .st:not(:last-child)::after { content: "↓"; right: auto; left: 50%; top: auto; bottom: -.85rem; transform: translateX(-50%); }
+    .scen-grid, .modes, .twochains { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
@@ -182,7 +249,7 @@
 <main id="main" class="wrap">
   <article>
     <header class="post-hero">
-      <ul class="tags" aria-label="Tags"><li>DNS failover</li><li>Journey</li><li>Operations</li></ul>
+      <ul class="tags" aria-label="Tags"><li>DNS failover</li><li>Journey</li><li>Operations</li><li>AI reviewer</li></ul>
       <h1>Follow one request through a <em>DNS failover</em></h1>
       <p class="lede">A London edge goes dark. Within about a minute, people asking for
         <code>test.failover.nebuladns.net</code> are served from Brussels instead, and nobody
@@ -194,6 +261,7 @@
       </div>
       <div class="cta">
         <a class="btn" href="#steady">Start the journey ↓</a>
+        <a class="btn ghost" href="#sre">See the AI reviewer decide</a>
         <a class="btn ghost" href="#timing">Jump to the timing calculator</a>
       </div>
     </header>
@@ -401,6 +469,100 @@
       </div>
     </div>
 
+
+    <!-- SRE reviewer -->
+    <section class="section" id="sre">
+      <h2>An SRE in the loop: the AI failover reviewer</h2>
+      <p>Everything above is rule-based: three strikes, a soak, a fixed backup. Rules are fast
+        and predictable, but they only see <code>/healthz</code>. They can't tell that the backup
+        answers its health check and still returns 502 for your site, or that the primary is
+        "up" while failing every customer request. On-call engineers catch those by reading
+        several signals together. So we built a reviewer that does that reading, the way a
+        DevOps or SRE engineer would, every time the rules want to make a move.</p>
+      <div class="status-note" role="note"><span aria-hidden="true">⚠</span><div>
+        <b>Status: built, not switched on yet.</b> The reviewer is in
+        <a href="https://github.com/bwalia/nebuladns/pull/117">PR #117</a> with its tests and runbook.
+        On 25 December 2026 neither ns1 nor ns2 had an <code>[agent]</code> section in its live
+        config, so <code>test.failover.nebuladns.net</code> is still decided by the rules alone. The
+        plan is to run it in <code>shadow</code> mode first. The answers in the examples below are
+        worked examples of the reviewer's format, not decisions it has recorded.</div></div>
+
+      <h3 class="sub">How it thinks</h3>
+      <p>The reviewer is Claude, called with a fixed system prompt that reads like an SRE's
+        instincts. These five come straight from it.</p>
+      <ul class="mind">
+        <li><b>Availability first, then stability</b>Never trade a working target for a guessed improvement.</li>
+        <li><b>Every flip has a cost</b>Resolvers keep the old answer for a while, so each flip is minutes of mixed traffic, and flapping multiplies it.</li>
+        <li><b>Smallest action wins</b>Agreeing with the plan is cheaper than a hold. A hold is cheaper than two flips.</li>
+        <li><b>Evidence or nothing</b>Decide only from the snapshot. If data is missing or stale, say so and lower the confidence.</li>
+        <li><b>Know when DNS can't help</b>When both edges fail, or the signals point at a config or certificate problem, change nothing and escalate to a human.</li>
+      </ul>
+
+      <h3 class="sub">Watch it decide</h3>
+      <p>Pick a situation. Each one runs the same pipeline: the rules make a plan, the reviewer
+        answers in strict JSON, and guardrails written in code decide whether that answer may touch
+        DNS. The model proposes; the code disposes.</p>
+      <div class="panel" id="sreSim">
+        <div class="scen-tabs" role="tablist" aria-label="Situations" id="scenTabs"></div>
+        <div class="pipe" aria-label="Decision pipeline">
+          <div class="st" id="ps-probe"><div class="t">1 · probes</div><div class="v" id="pv-probe"></div><div class="sub">every 10 s, from ns1 and ns2</div></div>
+          <div class="st" id="ps-plan"><div class="t">2 · rule-based plan</div><div class="v" id="pv-plan"></div><div class="sub">policy.rs</div></div>
+          <div class="st" id="ps-ai"><div class="t">3 · AI review</div><div class="v" id="pv-ai"></div><div class="chain" id="pv-chain"><i data-b="opus">Opus 5.5</i><i data-b="sonnet">Sonnet 5.5</i><i data-b="haiku">Haiku 5.5</i></div></div>
+          <div class="st" id="ps-guard"><div class="t">4 · guardrails</div><div class="v" id="pv-guard"></div><div class="sub">guardrails.rs</div></div>
+          <div class="st" id="ps-dns"><div class="t">5 · DNS</div><div class="v" id="pv-dns"></div><div class="sub" id="pv-dnssub"></div></div>
+        </div>
+        <div class="scen-grid" role="tabpanel" id="scenPanel" aria-live="polite">
+          <div>
+            <h3>WHAT IT SEES</h3>
+            <ul class="sig" id="scSig"></ul>
+            <h3>WHY IT WAS CALLED</h3>
+            <div class="plan" id="scWhy"></div>
+          </div>
+          <div>
+            <h3>WHAT IT ANSWERS</h3>
+            <pre class="answer" id="scAns"></pre>
+          </div>
+        </div>
+        <h3 style="font:700 .78rem var(--mono);color:var(--muted);margin:1.3rem 0 0" id="scGuardTitle">GUARDRAILS, IN THE ORDER THE CODE CHECKS THEM</h3>
+        <ul class="guards" id="scGuards"></ul>
+        <div class="outcome" id="scOut"></div>
+        <p class="illus">The rationale text is a worked example, written to match the prompt's rules. The rules,
+          the guardrail names and the limits are the real ones, from PR #117 and its example config.</p>
+      </div>
+
+      <h3 class="sub">If the AI is down, DNS isn't</h3>
+      <p>Neither the reviewer nor the controller is allowed to be a single point of failure.</p>
+      <div class="twochains">
+        <div class="panel">
+          <b>Model fallback chain</b>
+          <div class="row"><span>Opus 5.5</span><em>→</em><span>Sonnet 5.5</span><em>→</em><span>Haiku 5.5</span><em>→</em><span class="end">rules alone</span></div>
+          <p>Tried in order, all inside one 25-second deadline. Each model has a circuit breaker: after
+            two failures it's skipped without a request, then gets one trial call after a cooldown that
+            doubles up to 10 minutes. If every model fails, the rule-based plan is applied unchanged.</p>
+        </div>
+        <div class="panel">
+          <b>Controller fallback chain</b>
+          <div class="row"><span>ns1</span><em>→</em><span>ns2</span><em>→</em><span class="end">more nodes</span></div>
+          <p>With <code>[ha]</code> on, every node runs the same config but only the most preferred
+            healthy one writes DNS and calls the reviewer. A standby takes over after 3 missed
+            heartbeats, and hands back only once the primary has been healthy for 3 heartbeats in a row.</p>
+        </div>
+      </div>
+
+      <h3 class="sub">Who's in charge</h3>
+      <p>Authority is granted in steps, and can only be taken away at runtime, never added:
+        <code>POST /v1/agent/mode/{mode}</code> accepts a mode lower than the configured one, and leaving
+        <code>act</code> drops everything the reviewer has set.</p>
+      <div class="modes">
+        <div class="now"><b>off</b>The default. Nothing is called; the rules decide.</div>
+        <div><b>shadow</b>The reviewer decides and records every answer next to what really happened. DNS is never touched. This is how it earns trust.</div>
+        <div><b>act</b>Accepted answers become time-limited holds or pins. Manual overrides still win, and every hold or escalation pages a human.</div>
+      </div>
+      <p style="margin-top:1rem">Every review is logged step by step (snapshot, model, guardrails, result) with
+        timings, tokens, the model that answered, and the confidence and rationale for each name. It
+        goes to Prometheus metrics, the audit log, and <code>GET /v1/agent/decisions</code>.</p>
+    </section>
+
     <!-- Timing calculator -->
     <section class="section" id="timing">
       <h2>How long does it take? Work it out</h2>
@@ -511,6 +673,13 @@ curl -s --resolve test.failover.nebuladns.net:443:207.175.19.167 https://test.fa
         <p>They never write to the same place: each writes only its own nameserver's records. Same
           rules plus same edges gives the same answer, so they converge, with at most one probe round
           of disagreement.</p></details>
+      <details><summary>Could the AI reviewer take a site down?</summary>
+        <p>It can't write DNS. It can only answer with one of five actions, and code checks every
+          answer before anything happens: it can't send traffic to an edge that is down or failing
+          its serve checks, can't move traffic without evidence the controller measured itself, and
+          can't hold a change for more than 3 minutes. If Claude is slow or down, the rules decide
+          as they always have. It isn't switched on yet; it starts in shadow mode, where it only
+          records what it would have done.</p></details>
       <details><summary>Can I make it fail over by hand?</summary>
         <p>Yes. Each controller has break-glass endpoints, <code>/failover</code>,
           <code>/failback</code> and <code>/auto</code>, behind a token. Send the command to both
@@ -523,6 +692,7 @@ curl -s --resolve test.failover.nebuladns.net:443:207.175.19.167 https://test.fa
         <li><a href="https://github.com/bwalia/nebuladns/blob/main/crates/nebula-dns-failover/src/policy.rs">policy.rs</a>: the failover, failback and fail-open decisions quoted here</li>
         <li><a href="https://github.com/bwalia/nebuladns/blob/main/crates/nebula-dns-failover/src/health.rs">health.rs</a>: probes and strike counting</li>
         <li><a href="https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md">DnsFailover.md</a>: the operator runbook</li>
+        <li><a href="https://github.com/bwalia/nebuladns/pull/117">PR #117</a>: the AI reviewer, its system prompt (<code>agent/prompt.rs</code>), guardrails (<code>agent/guardrails.rs</code>), model chain and controller HA, and ADR 0003</li>
         <li><a href="https://github.com/bwalia/nebuladns/tree/main/deploy/failover-demo">deploy/failover-demo</a>: the demo page each edge serves</li>
         <li><a href="https://www.rfc-editor.org/rfc/rfc1034">RFC 1034</a> and <a href="https://www.rfc-editor.org/rfc/rfc1035">RFC 1035</a>: delegation, CNAME and TTL</li>
       </ul>
@@ -741,13 +911,28 @@ curl -s --resolve test.failover.nebuladns.net:443:207.175.19.167 https://test.fa
       let i = 0;
       chapters.forEach((c, k) => { if (c.getBoundingClientRect().top <= line) i = k; });
       const r = document.querySelector(".chapters").getBoundingClientRect();
-      if (r.bottom < 0) return;          // below the journey: keep the last stop
+      if (r.bottom < line) return;       // past the journey: keep the last stop and the URL
       if (r.top > line) i = 0;           // above it: back to the start
       if (i !== current) { go(i, false); history.replaceState(null, "", "#" + chapters[i].id); }
     });
   }
   addEventListener("scroll", onScroll, { passive: true });
   addEventListener("resize", onScroll);
+
+  // A link to a section past the journey (#sre, #timing) smooth-scrolls through every
+  // chapter. Don't track stops (or rewrite the URL) until that scroll has finished.
+  const isChapterHash = (h) => chapters.some(c => "#" + c.id === h);
+  function holdForAnchorScroll() {
+    lockUntil = performance.now() + 2500;
+    const release = () => { lockUntil = 0; onScroll(); };
+    if ("onscrollend" in window) addEventListener("scrollend", release, { once: true });
+  }
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest('a[href^="#"]');
+    if (a && !isChapterHash(a.getAttribute("href"))) holdForAnchorScroll();
+  });
+  addEventListener("hashchange", () => { if (!isChapterHash(location.hash)) holdForAnchorScroll(); });
+  if (location.hash && !isChapterHash(location.hash)) holdForAnchorScroll();
 
   const fromHash = chapters.findIndex(c => "#" + c.id === location.hash);
   go(fromHash >= 0 ? fromHash : 0, false);
@@ -781,6 +966,133 @@ curl -s --resolve test.failover.nebuladns.net:443:207.175.19.167 https://test.fa
   }
   ["iInterval","iFail","iTimeout","iOk","iDelay","iTtl"].forEach(id => $(id).addEventListener("input", calc));
   calc();
+
+
+  // ---------- SRE reviewer simulator ----------
+  // Scenarios follow guardrails.rs check order. Limits: min_confidence 0.7, max_hold 3m,
+  // directive_ttl 15m, serve_check_trigger_rounds 3, flap_flips 4 (config.example.toml).
+  const G = (cls, txt) => ({ cls, txt });
+  const SCEN = [
+    { id: "outage", tab: "lon1 goes dark",
+      probe: ["lon1 down", "bad"], plan: ["fail over → bru1", "hot"], ai: ["proceed · 0.94", "ok"], chain: { opus: "ok" },
+      guard: ["accepted", "ok"], dns: ["bru1", "ok"], dnssub: "same as the rules alone",
+      sig: [["bad", "lon1: 3 health probes failed in a row"], ["ok", "bru1: up, serve check for test.failover returns 200"], ["", "lon2: probed, not a target for this name"]],
+      why: "trigger: proposed transition (failover)",
+      ans: { action: "proceed", hold_seconds: 0, confidence: 0.94,
+        rationale: "lon1 failed 3 health probes in a row and bru1 is up with its test.failover serve check passing, so moving to bru1 is right.", risks: [] },
+      guards: [G("pass", "confidence is between 0 and 1"), G("pass", "matches the rule-based plan, so nothing else to check: accepted")],
+      out: ["ok", "The failover to bru1 goes ahead exactly as it would without the reviewer, and counts towards the agreement metric. The review adds a few seconds at most, and never more than the 25-second deadline."] },
+    { id: "broken-backup", tab: "Backup is up but can't serve",
+      probe: ["lon1 down · bru1 502", "bad"], plan: ["fail over → bru1", "hot"], ai: ["hold 180 s · 0.78", "warn"], chain: { opus: "ok" },
+      guard: ["accepted", "ok"], dns: ["stays on lon1", "warn"], dnssub: "for up to 3 min, then the plan",
+      sig: [["bad", "lon1: 3 health probes failed in a row"], ["ok", "bru1: /healthz returns 200"], ["bad", "bru1: serve check for test.failover has returned 502 for 3 rounds"]],
+      why: "trigger: proposed transition (failover)",
+      ans: { action: "hold", hold_seconds: 180, confidence: 0.78,
+        rationale: "bru1 passes /healthz but its test.failover serve check has returned 502 for 3 rounds, so failing over trades one outage for another. Hold briefly and get a human.",
+        risks: ["lon1 is still down, so visitors fail during the hold"] },
+      guards: [G("pass", "confidence is between 0 and 1"), G("pass", "differs from the plan, so confidence must be at least 0.7: it's 0.78"),
+        G("pass", "not both edges down"), G("pass", "hourly action budget not used up (6 per hour)"),
+        G("pass", "there is a transition to hold"), G("pass", "no hold on this name in the last 30 min"), G("pass", "asks for a duration"),
+        G("pass", "the current target lon1 is down, which is only allowed because the plan's target bru1 is failing its serve check too"),
+        G("pass", "180 s is within max_hold (3 min)")],
+      out: ["warn", "DNS stays on lon1 for up to 3 minutes and NebulaDNSFailoverAgentHolding pages the on-call engineer. The 30-minute hold cooldown stops it holding again, so the rules' failover goes ahead after that unless a human steps in. This is the case that made us build it: lon2 has passed /healthz while returning 502 for this site."] },
+    { id: "sick-primary", tab: "Primary is up but failing customers",
+      probe: ["lon1 up · 503", "warn"], plan: ["stay on lon1", "hot"], ai: ["failover · 0.84", "warn"], chain: { opus: "bad", sonnet: "ok" },
+      guard: ["accepted", "ok"], dns: ["pinned to bru1", "ok"], dnssub: "for up to 15 min",
+      sig: [["ok", "lon1: /healthz returns 200"], ["bad", "lon1: serve check has returned 503 for 3 rounds in a row"], ["ok", "bru1: up, same serve check returns 200"]],
+      why: "trigger: serving edge failing serve checks (3 rounds)",
+      ans: { action: "failover", hold_seconds: 0, confidence: 0.84,
+        rationale: "lon1's /healthz is fine but its serve check has failed 3 rounds in a row with 503, while bru1 is up and serving the same check. Pin to bru1.",
+        risks: ["lon1's health check may be too shallow"] },
+      guards: [G("pass", "confidence is between 0 and 1"), G("pass", "differs from the plan, so confidence must be at least 0.7: it's 0.84"),
+        G("pass", "not both edges down"), G("pass", "hourly action budget not used up"),
+        G("pass", "target bru1 is up"), G("pass", "target bru1 is passing its serve checks"),
+        G("pass", "evidence: lon1 has failed a serve check 3 rounds in a row. The model's opinion alone isn't enough")],
+      out: ["ok", "Visitors move to bru1. The rules alone would never do this, because serve checks don't move DNS on their own. The pin lasts at most 15 minutes, is dropped at once if bru1 goes down, and a manual override always wins. Here Opus timed out, so Sonnet answered: the chain did its job."] },
+    { id: "flap", tab: "lon1 keeps bouncing",
+      probe: ["lon1 flapping", "warn"], plan: ["fail back → lon1", "hot"], ai: ["hold 120 s · 0.80", "warn"], chain: { opus: "ok" },
+      guard: ["accepted", "ok"], dns: ["stays on bru1", "ok"], dnssub: "for 2 more min",
+      sig: [["warn", "lon1: changed state 4 times recently, up again and past its 30 s soak"], ["ok", "bru1: up and serving, currently in DNS"]],
+      why: "triggers: flapping edge + proposed transition (failback)",
+      ans: { action: "hold", hold_seconds: 120, confidence: 0.8,
+        rationale: "lon1 has changed state 4 times recently. Failing back now risks a second flip and another cache tail, while bru1 is up and serving.",
+        risks: ["lon1 may be stable now, so failback is delayed for nothing"] },
+      guards: [G("pass", "confidence is between 0 and 1"), G("pass", "confidence at least 0.7: it's 0.80"), G("pass", "not both edges down"),
+        G("pass", "hourly action budget not used up"), G("pass", "there is a transition to hold"), G("pass", "no hold on this name in the last 30 min"),
+        G("pass", "asks for a duration"), G("pass", "the current target bru1 is up"), G("pass", "120 s is within max_hold (3 min)")],
+      out: ["ok", "Visitors stay on bru1 for two more minutes. If lon1 stays up, failback follows. One flip instead of two, and the hold pages a human so it's never silent."] },
+    { id: "both-down", tab: "Both edges down",
+      probe: ["lon1 + bru1 down", "bad"], plan: ["fail open: keep lon1", "hot"], ai: ["escalate · 0.90", "warn"], chain: { opus: "ok" },
+      guard: ["accepted", "ok"], dns: ["unchanged", "warn"], dnssub: "a human is paged",
+      sig: [["bad", "lon1: 3 health probes failed in a row"], ["bad", "bru1: 3 health probes failed in a row"], ["", "last answer written: lon1.pop0.uk."]],
+      why: "trigger: both edges down",
+      ans: { action: "escalate", hold_seconds: 0, confidence: 0.9,
+        rationale: "Both lon1 and bru1 fail their health probes, so no DNS move can help. Keep the last answer and flag it for a human.",
+        risks: ["the cause is likely outside DNS"] },
+      guards: [G("pass", "confidence is between 0 and 1"), G("pass", "escalate changes nothing in DNS: always allowed"),
+        G("skip", "had it asked to move or hold, both_down_fail_open would have refused it")],
+      out: ["warn", "DNS keeps the last good answer, as the rules already do, and NebulaDNSFailoverAgentEscalated pages a human. No DNS move can fix this one, so the reviewer doesn't pretend otherwise."] },
+    { id: "hunch", tab: "A hunch gets blocked",
+      probe: ["lon1 down", "bad"], plan: ["fail over → bru1", "hot"], ai: ["hold 90 s · 0.62", "warn"], chain: { opus: "ok" },
+      guard: ["rejected", "bad"], dns: ["bru1", "ok"], dnssub: "the plan stands",
+      sig: [["bad", "lon1: 3 health probes failed in a row"], ["ok", "bru1: up, serve check passing, latency a little higher than lon1's usual"]],
+      why: "trigger: proposed transition (failover)",
+      ans: { action: "hold", hold_seconds: 90, confidence: 0.62,
+        rationale: "bru1 is serving but slower than lon1 normally is. lon1 might recover shortly.",
+        risks: ["no evidence lon1 is recovering"] },
+      guards: [G("pass", "confidence is between 0 and 1"), G("fail", "low_confidence: differs from the plan and 0.62 is below 0.7"),
+        G("skip", "even if confident, hold_on_down_target_without_evidence would refuse it: lon1 is down and bru1 isn't failing anything")],
+      out: ["bad", "The answer never reaches DNS. The failover to bru1 goes ahead, and the rejection is counted as agent_guardrail_rejections_total{rule=\"low_confidence\"}. If the model keeps doing this, NebulaDNSFailoverAgentGuardrailRejections opens a ticket."] },
+    { id: "api-down", tab: "Claude is unreachable",
+      probe: ["lon1 down", "bad"], plan: ["fail over → bru1", "hot"], ai: ["no answer", "bad"], chain: { opus: "bad", sonnet: "skip", haiku: "bad" },
+      guard: ["nothing to check", "off"], dns: ["bru1", "ok"], dnssub: "the plan stands",
+      sig: [["bad", "lon1: 3 health probes failed in a row"], ["ok", "bru1: up and serving"], ["bad", "api.anthropic.com: not answering"]],
+      why: "trigger: proposed transition (failover)",
+      ans: null,
+      guards: [G("fail", "Opus 5.5: timed out after 12 s"), G("skip", "Sonnet 5.5: circuit breaker open, skipped without a request"),
+        G("fail", "Haiku 5.5: error within its 5 s"), G("pass", "whole chain inside the 25-second deadline, so the controller moves on")],
+      guardTitle: "THE MODEL FALLBACK CHAIN",
+      out: ["ok", "The failover to bru1 happens as it would with the reviewer off. NebulaDNSFailoverAgentChainExhausted opens a ticket, and while every breaker is open, reviews are skipped without waiting at all."] },
+  ];
+  const esc = (t) => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  function fmtAns(a) {
+    if (!a) return '<span class="n">// no backend answered: no decision to check</span>';
+    const kv = (k, v) => `  <span class="k">"${k}"</span>: ${v}`;
+    const str = (v) => `<span class="s">"${esc(v)}"</span>`;
+    return [`{`, kv("hostname", str("test.failover.nebuladns.net")) + ",", kv("action", str(a.action)) + ",",
+      kv("hold_seconds", `<span class="n">${a.hold_seconds}</span>`) + ",", kv("confidence", `<span class="n">${a.confidence.toFixed(2)}</span>`) + ",",
+      kv("rationale", str(a.rationale)) + ",", kv("risks", "[" + a.risks.map(str).join(", ") + "]"), `}`].join("\n");
+  }
+  const tabs = $("scenTabs");
+  function showScen(i, focus) {
+    const sc = SCEN[i];
+    [...tabs.children].forEach((b, j) => { b.setAttribute("aria-selected", j === i); b.tabIndex = j === i ? 0 : -1; });
+    if (focus) tabs.children[i].focus();
+    const set = (k, [v, s]) => { $("pv-" + k).textContent = v; $("ps-" + k).dataset.s = s; };
+    set("probe", sc.probe); set("plan", sc.plan); set("ai", sc.ai); set("guard", sc.guard); set("dns", sc.dns);
+    $("pv-dnssub").textContent = sc.dnssub;
+    document.querySelectorAll("#pv-chain i").forEach(el => { el.dataset.s = sc.chain[el.dataset.b] || ""; });
+    $("scSig").innerHTML = sc.sig.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join("");
+    $("scWhy").textContent = sc.why;
+    $("scAns").innerHTML = fmtAns(sc.ans);
+    $("scGuardTitle").textContent = sc.guardTitle || "GUARDRAILS, IN THE ORDER THE CODE CHECKS THEM";
+    $("scGuards").innerHTML = sc.guards.map(g => `<li class="${g.cls}">${esc(g.txt)}</li>`).join("");
+    const o = $("scOut"); o.className = "outcome" + (sc.out[0] === "ok" ? "" : " " + sc.out[0]); o.textContent = sc.out[1];
+  }
+  SCEN.forEach((sc, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.role = "tab"; b.id = "tab-" + sc.id; b.textContent = sc.tab;
+    b.setAttribute("aria-controls", "scenPanel");
+    b.addEventListener("click", () => showScen(i));
+    b.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault(); e.stopPropagation();
+        showScen((i + (e.key === "ArrowRight" ? 1 : SCEN.length - 1)) % SCEN.length, true);
+      }
+    });
+    tabs.appendChild(b);
+  });
+  showScen(0);
 
   // ---------- Live state ----------
   const FQDN = "test.failover.nebuladns.net";
