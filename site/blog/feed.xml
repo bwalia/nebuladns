@@ -12,7 +12,7 @@
       <link>https://bwalia.github.io/nebuladns/blog/dns-failover-journey/</link>
       <guid isPermaLink="true">https://bwalia.github.io/nebuladns/blog/dns-failover-journey/</guid>
       <pubDate>Thu, 24 Dec 2026 20:00:00 +0000</pubDate>
-      <description>A London edge goes dark, and within about a minute test.failover.nebuladns.net is served from Brussels. Step through every stop, with the timings from a live drill.</description>
+      <description>A London edge goes dark, and within about a minute test.failover.nebuladns.net is served from Brussels. Step through every stop, with the timings from a live drill, and watch an AI reviewer that thinks like an SRE check each decision.</description>
     </item>
   </channel>
 </rss>
