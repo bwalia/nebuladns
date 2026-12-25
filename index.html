@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>NebulaDNS — a modern authoritative DNS server in Rust</title>
 <meta name="description" content="NebulaDNS is a modern, observable, API-first authoritative DNS server written in safe Rust. Replaces TinyDNS / BIND / Knot / NSD / PowerDNS with zero-GC tail latency, built-in propagation verification, and Kubernetes-native operators." />
+<link rel="canonical" href="https://www.nebuladns.net/" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="NebulaDNS: authoritative DNS you can actually see" />
+<meta property="og:description" content="A modern authoritative DNS server in safe Rust, with health-aware DNS failover you can try interactively." />
+<meta property="og:url" content="https://www.nebuladns.net/" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><text y=%22.9em%22 font-size=%2228%22>🛰️</text></svg>" />
 <script src="https://cdn.tailwindcss.com"></script>
 <script>
@@ -39,11 +44,38 @@
   html { color-scheme: dark; }
   body { background: radial-gradient(ellipse at top, #1c225e 0%, #05060f 60%, #05060f 100%); }
   .nebula-glow { box-shadow: 0 0 60px -10px rgba(75,98,245,0.55); }
+  .card { min-width: 0; } /* grid items with <pre> must be allowed to shrink on phones */
   .card { background: rgba(17,21,58,0.55); backdrop-filter: blur(6px); border: 1px solid rgba(139,166,255,0.18); }
   .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   pre.code-block { background: #05060f; border: 1px solid rgba(139,166,255,0.18); border-radius: 0.75rem; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; line-height: 1.55; }
   .grid-faint { background-image: linear-gradient(rgba(139,166,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(139,166,255,0.08) 1px, transparent 1px); background-size: 36px 36px; }
   .tag { display: inline-block; padding: 0.125rem 0.5rem; border-radius: 9999px; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+  /* Hero failover illustration: a 9 s loop. lon1 serves, fails, traffic moves to lon2, then bru1 is shown as the next fallback. */
+  .fo-art .pop rect { fill: #0b0f2c; stroke: rgba(139,166,255,.32); stroke-width: 1.5; }
+  .fo-art text { font-family: ui-sans-serif, system-ui, sans-serif; }
+  .fo-art .t { fill: #e7ecff; font-weight: 700; font-size: 15px; }
+  .fo-art .s { fill: #9aa6c8; font: 500 11px ui-monospace, Menlo, monospace; }
+  .fo-art .wire { fill: none; stroke: rgba(139,166,255,.18); stroke-width: 2; }
+  .fo-art .live1, .fo-art .live2 { fill: none; stroke-width: 3; stroke-dasharray: 9 7; animation: fo-march 1s linear infinite; }
+  .fo-art .live1 { stroke: #34d399; animation: fo-march 1s linear infinite, fo-a 9s infinite; }
+  .fo-art .live2 { stroke: #34d399; animation: fo-march 1s linear infinite, fo-b 9s infinite; }
+  .fo-art .ok1 rect { animation: fo-ok1 9s infinite; }
+  .fo-art .ok2 rect { animation: fo-ok2 9s infinite; }
+  .fo-art .x1 { stroke: #f87171; stroke-width: 4; stroke-linecap: round; animation: fo-b 9s infinite; }
+  .fo-art .rec-a { animation: fo-a 9s infinite; } .fo-art .rec-b { animation: fo-b 9s infinite; }
+  .fo-art .rec { font: 700 12px ui-monospace, Menlo, monospace; }
+  @keyframes fo-march { to { stroke-dashoffset: -32; } }
+  @keyframes fo-a { 0%, 40% { opacity: 1; } 46%, 100% { opacity: 0; } }
+  @keyframes fo-b { 0%, 40% { opacity: 0; } 46%, 100% { opacity: 1; } }
+  @keyframes fo-ok1 { 0%, 40% { stroke: #34d399; fill: #0b2a24; } 46%, 100% { stroke: #f87171; fill: #2a0f16; } }
+  @keyframes fo-ok2 { 0%, 40% { stroke: rgba(139,166,255,.32); fill: #0b0f2c; } 46%, 100% { stroke: #34d399; fill: #0b2a24; } }
+  @media (prefers-reduced-motion: reduce) {
+    .fo-art .live1, .fo-art .live2, .fo-art .ok1 rect, .fo-art .ok2 rect, .fo-art .x1, .fo-art .rec-a, .fo-art .rec-b { animation: none; }
+    .fo-art .live1, .fo-art .rec-a { opacity: 0; } .fo-art .live2, .fo-art .x1, .fo-art .rec-b { opacity: 1; }
+    .fo-art .ok1 rect { stroke: #f87171; fill: #2a0f16; } .fo-art .ok2 rect { stroke: #34d399; fill: #0b2a24; }
+  }
+  .fx-card { transition: border-color .2s, transform .2s; }
+  .fx-card:hover { border-color: #8ba6ff; transform: translateY(-2px); }
   details summary { cursor: pointer; list-style: none; }
   details summary::-webkit-details-marker { display: none; }
 </style>
@@ -65,6 +97,7 @@
       <a href="#architecture" class="hover:text-white">Architecture</a>
       <a href="#roadmap" class="hover:text-white">Roadmap</a>
       <a href="#releases" class="hover:text-white">Releases</a>
+      <a href="failover/" class="hover:text-white">Failover explorer</a>
       <a href="blog/" class="hover:text-white">Blog</a>
       <a href="https://github.com/bwalia/nebuladns" class="text-white bg-nebula-600/80 hover:bg-nebula-500 px-3 py-1.5 rounded-md">GitHub</a>
     </nav>
@@ -80,6 +113,8 @@
       <span class="tag bg-amber-500/20 text-amber-200 border border-amber-500/40">Fuzzed</span>
       <span class="tag bg-slate-500/20 text-slate-200 border border-slate-500/40">Apache-2.0</span>
     </div>
+    <div class="grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-10 items-center">
+    <div>
     <h1 class="text-4xl md:text-6xl font-extrabold tracking-tight leading-tight max-w-4xl">
       The authoritative DNS server you <span class="text-nebula-300">can actually see</span>.
     </h1>
@@ -97,9 +132,37 @@
       <a href="https://github.com/bwalia/nebuladns" class="px-5 py-3 rounded-md font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700">
         View on GitHub
       </a>
-      <a href="#compare" class="px-5 py-3 rounded-md font-semibold text-slate-200 hover:text-white">
-        Why another DNS server? →
+      <a href="failover/" class="px-5 py-3 rounded-md font-semibold text-slate-200 hover:text-white">
+        Try the failover explorer →
       </a>
+    </div>
+    </div>
+
+    <figure class="card rounded-2xl p-3 nebula-glow">
+      <svg class="fo-art w-full h-auto" viewBox="0 0 520 380" role="img" aria-labelledby="foT foD">
+        <title id="foT">DNS failover in a loop</title>
+        <desc id="foD">Visitors reach lon1 through edge.pop0.uk. lon1 fails, the record moves to lon2, and visitors follow. bru1 in Brussels waits as the next fallback.</desc>
+        <g class="pop"><rect x="14" y="160" width="110" height="60" rx="12"/><text class="t" x="69" y="186" text-anchor="middle">Visitors</text><text class="s" x="69" y="205" text-anchor="middle">your browser</text></g>
+        <g class="pop"><rect x="164" y="148" width="150" height="84" rx="12"/><text class="t" x="239" y="174" text-anchor="middle">edge.pop0.uk</text>
+          <text class="rec rec-a" x="239" y="198" text-anchor="middle" fill="#34d399">→ lon1.pop0.uk.</text>
+          <text class="rec rec-b" x="239" y="198" text-anchor="middle" fill="#fbbf24">→ lon2.pop0.uk.</text>
+          <text class="s" x="239" y="219" text-anchor="middle">TTL 60 · moved by ns1</text></g>
+        <path class="wire" d="M124 190 L164 190"/>
+        <path class="wire" d="M314 175 C350 175 350 70 384 70"/>
+        <path class="wire" d="M314 190 L384 190"/>
+        <path class="wire" d="M314 205 C350 205 350 310 384 310"/>
+        <path class="live1" d="M124 190 L164 190 M314 175 C350 175 350 70 384 70"/>
+        <path class="live2" d="M124 190 L164 190 M314 190 L384 190"/>
+        <g class="pop ok1"><rect x="384" y="40" width="122" height="60" rx="12"/><text class="t" x="445" y="66" text-anchor="middle">lon1</text><text class="s" x="445" y="85" text-anchor="middle">London · primary</text></g>
+        <path class="x1" d="M488 50 l12 12 M500 50 l-12 12"/>
+        <g class="pop ok2"><rect x="384" y="160" width="122" height="60" rx="12"/><text class="t" x="445" y="186" text-anchor="middle">lon2</text><text class="s" x="445" y="205" text-anchor="middle">London · secondary</text></g>
+        <g class="pop"><rect x="384" y="280" width="122" height="60" rx="12"/><text class="t" x="445" y="306" text-anchor="middle">bru1</text><text class="s" x="445" y="325" text-anchor="middle">Brussels · fallback</text></g>
+        <text class="s" x="14" y="30">3 failed probes, 10 s apart → one record moves</text>
+        <text class="s" x="14" y="362">every 10 s: ns1 probes lon1 · lon2 · bru1</text>
+      </svg>
+      <figcaption class="text-xs text-slate-400 px-2 pt-2">This website is served this way.
+        <a href="failover/#lon1-down" class="text-nebula-300 hover:text-white">Step through it yourself →</a></figcaption>
+    </figure>
     </div>
 
     <div class="mt-12 grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl">
@@ -120,6 +183,45 @@
         <div class="text-xs text-slate-400 mt-1">Bytes of GC-induced tail latency</div>
       </div>
     </div>
+  </div>
+</section>
+
+<!-- Failover explorer teaser -->
+<section id="failover" class="mx-auto max-w-7xl px-6 py-16 border-t border-slate-800/60">
+  <h2 class="text-sm uppercase tracking-wider text-nebula-300 font-semibold">Failover you can try</h2>
+  <p class="mt-3 text-3xl md:text-4xl font-bold tracking-tight max-w-3xl">What happens when an edge fails? Pick a failure and watch.</p>
+  <p class="mt-4 text-slate-300 max-w-3xl">The failover explorer runs the real rules behind this site, step by step: what the probes see,
+    the one record the controller rewrites, what <code class="code text-nebula-200">dig</code> answers and what your browser gets.
+    Every situation has its own link.</p>
+  <div class="mt-8 grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <a href="failover/#lon1-down" class="fx-card card rounded-xl p-5 block">
+      <div class="text-xs font-semibold text-emerald-300">SIMULATOR · LIVE</div>
+      <div class="mt-2 text-lg font-semibold">lon1 goes dark</div>
+      <p class="mt-1 text-sm text-slate-400">Three strikes, one record, one cache tail. About a minute end to end.</p></a>
+    <a href="failover/#two-down" class="fx-card card rounded-xl p-5 block">
+      <div class="text-xs font-semibold text-emerald-300">SIMULATOR · LIVE</div>
+      <div class="mt-2 text-lg font-semibold">Both London edges down</div>
+      <p class="mt-1 text-sm text-slate-400">The fallback chain picks bru1 in Brussels in the same round.</p></a>
+    <a href="failover/#broken-backup" class="fx-card card rounded-xl p-5 block">
+      <div class="text-xs font-semibold text-amber-300">SIMULATOR · PLANNED</div>
+      <div class="mt-2 text-lg font-semibold">Backup is up but returns 502</div>
+      <p class="mt-1 text-sm text-slate-400">Where an AI reviewer that thinks like an SRE holds the move and pages a human.</p></a>
+    <a href="failover/#timing" class="fx-card card rounded-xl p-5 block">
+      <div class="text-xs font-semibold text-nebula-300">FAILOVER TIMING</div>
+      <div class="mt-2 text-lg font-semibold">Drag the sliders</div>
+      <p class="mt-1 text-sm text-slate-400">Probe interval, strikes, soak and TTL: see what faster or safer costs.</p></a>
+    <a href="failover/#chains" class="fx-card card rounded-xl p-5 block">
+      <div class="text-xs font-semibold text-nebula-300">THE TWO CHAINS</div>
+      <div class="mt-2 text-lg font-semibold">No single point of failure</div>
+      <p class="mt-1 text-sm text-slate-400">Edges, controllers and reviewers, each with its own backup.</p></a>
+    <a href="failover/#rules" class="fx-card card rounded-xl p-5 block">
+      <div class="text-xs font-semibold text-nebula-300">RULES THAT NEVER BEND · CONFIG</div>
+      <div class="mt-2 text-lg font-semibold">The guardrails, and the real config</div>
+      <p class="mt-1 text-sm text-slate-400">What no setting or model can override, and the exact TOML on ns1.</p></a>
+  </div>
+  <div class="mt-6 flex flex-wrap gap-3">
+    <a href="failover/" class="px-5 py-3 rounded-md font-semibold bg-nebula-500 hover:bg-nebula-400 text-white">Open the failover explorer</a>
+    <a href="blog/dns-failover-journey/" class="px-5 py-3 rounded-md font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700">Read the drill, stop by stop</a>
   </div>
 </section>
 
@@ -578,7 +680,8 @@ tar -xzf "nebuladns-${VERSION}-${TARGET}.tar.gz"
       <span class="inline-block w-2 h-2 rounded-full bg-nebula-400"></span>
       <span>NebulaDNS · Apache-2.0</span>
     </div>
-    <div class="flex gap-6">
+    <div class="flex flex-wrap gap-x-6 gap-y-2">
+      <a href="failover/" class="hover:text-white">Failover explorer</a>
       <a href="blog/" class="hover:text-white">Blog</a>
       <a href="https://github.com/bwalia/nebuladns" class="hover:text-white">GitHub</a>
       <a href="https://github.com/bwalia/nebuladns/releases" class="hover:text-white">Releases</a>
