@@ -337,7 +337,7 @@ fn warming_hold(
     }
 }
 
-fn target_for_pops(cfg: &Config, host: &HostnameConfig, pops: &[&str]) -> DesiredTarget {
+pub fn target_for_pops(cfg: &Config, host: &HostnameConfig, pops: &[&str]) -> DesiredTarget {
     match host.record_type {
         RecordType::A => {
             let ips: Vec<Ipv4Addr> = pops
@@ -376,6 +376,7 @@ mod tests {
                 health_urls: vec!["http://x/healthz".into()],
                 insecure_skip_verify: false,
                 host_header: None,
+                serve_checks: Vec::new(),
             },
         );
         pops.insert(
@@ -386,6 +387,7 @@ mod tests {
                 health_urls: vec!["http://y/healthz".into()],
                 insecure_skip_verify: false,
                 host_header: None,
+                serve_checks: Vec::new(),
             },
         );
         Config {
@@ -419,6 +421,8 @@ mod tests {
                 enabled: true,
             }],
             api_token: None,
+            agent: crate::config::AgentConfig::default(),
+            ha: None,
         }
     }
 

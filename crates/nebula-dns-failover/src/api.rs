@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -12,6 +12,9 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::sync::RwLock;
 
+use crate::agent::Agent;
+use crate::config::AgentMode;
+use crate::ha::HaNode;
 use crate::health::PopHealth;
 use crate::metrics::FailoverMetrics;
 use crate::policy::{ManualOverride, PolicyEngine, ServingState};
@@ -50,6 +53,10 @@ pub struct ApiState {
     /// unless listen is loopback-only — we still require a token when configured).
     pub api_token_sha256: Option<[u8; 32]>,
     pub reconcile_tx: tokio::sync::mpsc::Sender<()>,
+    /// `None` when `[agent]` is off or has no credentials.
+    pub agent: Option<Arc<Agent>>,
+    /// `None` without `[ha]`.
+    pub ha: Option<Arc<HaNode>>,
 }
 
 impl std::fmt::Debug for ApiState {
@@ -72,6 +79,11 @@ pub fn router(state: ApiState) -> Router {
         .route("/v1/hostnames/:name/failback", post(force_failback))
         .route("/v1/hostnames/:name/auto", post(clear_override))
         .route("/v1/hostnames/:name/reconcile", post(force_reconcile))
+        .route("/v1/ha/heartbeat", get(ha_heartbeat))
+        .route("/v1/ha/status", get(ha_status))
+        .route("/v1/agent/status", get(agent_status))
+        .route("/v1/agent/decisions", get(agent_decisions))
+        .route("/v1/agent/mode/:mode", post(agent_set_mode))
         .with_state(state)
 }
 
@@ -111,7 +123,102 @@ async fn status(State(state): State<ApiState>) -> impl IntoResponse {
         "ready": snap.ready,
         "pops": snap.pops,
         "hostnames": snap.hostnames,
+        "agent_mode": state.agent.as_ref().map_or("off", |a| a.mode().as_str()),
+        "ha": state.ha.as_ref().map(|h| h.status()),
     }))
+}
+
+fn ha_disabled() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({"error": "ha disabled", "code": "ha_disabled"})),
+    )
+        .into_response()
+}
+
+/// Polled by the other controllers of the chain. Read-only.
+async fn ha_heartbeat(State(state): State<ApiState>) -> Response {
+    match &state.ha {
+        Some(h) => Json(h.heartbeat()).into_response(),
+        None => ha_disabled(),
+    }
+}
+
+async fn ha_status(State(state): State<ApiState>) -> Response {
+    match &state.ha {
+        Some(h) => Json(h.status()).into_response(),
+        None => ha_disabled(),
+    }
+}
+
+fn agent_disabled() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({"error": "agent disabled", "code": "agent_disabled"})),
+    )
+        .into_response()
+}
+
+async fn agent_status(State(state): State<ApiState>) -> Response {
+    match &state.agent {
+        Some(a) => Json(a.status()).into_response(),
+        None => agent_disabled(),
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct DecisionsQuery {
+    limit: Option<usize>,
+}
+
+async fn agent_decisions(
+    State(state): State<ApiState>,
+    Query(q): Query<DecisionsQuery>,
+) -> Response {
+    match &state.agent {
+        Some(a) => {
+            let limit = q.limit.unwrap_or(20).clamp(1, 500);
+            Json(serde_json::json!({"decisions": a.decisions(limit)})).into_response()
+        }
+        None => agent_disabled(),
+    }
+}
+
+/// Kill switch / authority change: `off`, `shadow` or `act` (never above the
+/// configured mode). Leaving `act` drops every directive immediately.
+async fn agent_set_mode(
+    State(state): State<ApiState>,
+    Path(mode): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(resp) = authorize(&state, &headers) {
+        return resp;
+    }
+    let Some(agent) = &state.agent else {
+        return agent_disabled();
+    };
+    let Some(mode) = AgentMode::parse(&mode) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "mode must be off|shadow|act"})),
+        )
+            .into_response();
+    };
+    match agent.set_mode(mode) {
+        Ok(prev) => {
+            let _ = state.reconcile_tx.send(()).await;
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({"ok": true, "from": prev.as_str(), "to": mode.as_str()})),
+            )
+                .into_response()
+        }
+        Err(msg) => (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"error": msg, "code": "above_ceiling"})),
+        )
+            .into_response(),
+    }
 }
 
 async fn force_failover(

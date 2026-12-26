@@ -72,6 +72,8 @@ fn harness(token: Option<&str>) -> Harness {
         policy: Arc::new(RwLock::new(PolicyEngine::new(&cfg))),
         api_token_sha256: token.map(api::token_sha256),
         reconcile_tx,
+        agent: None,
+        ha: None,
     };
     Harness {
         state,
