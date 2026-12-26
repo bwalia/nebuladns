@@ -372,9 +372,9 @@ controller (see [`docs/runbooks/DnsFailover.md`](docs/runbooks/DnsFailover.md)).
 `provider.type = "nebuladns"` when the zone’s public NS are ns1/ns2.
 
 **Live CNAME failover test (ns1/ns2):** [`https://test.failover.nebuladns.net/`](https://test.failover.nebuladns.net/)
-— demo page shows which POP you landed on, live DoH CNAME + **TTL**, lon1/lon2
+— demo page shows which POP you landed on, live DoH CNAME + **TTL**, lon1/bru1/lon2
 `/healthz`, and the failover story. DNS: TTL 30, CNAME `lon1.pop0.uk` ↔
-`lon2.pop0.uk` via `nebula-dns-failover` on both NS hosts. Agent skills:
+`bru1.pop0.uk` (Brussels) via `nebula-dns-failover` on both NS hosts. Agent skills:
 [add ns1/ns2 + failover](.cursor/skills/add-host-ns-failover/SKILL.md),
 [failover controller / demo](.cursor/skills/dns-level-failover/SKILL.md).
 Reference pilot: [abtesting.fictionally.org](https://abtesting.fictionally.org/).

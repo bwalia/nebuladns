@@ -81,11 +81,15 @@
       <p class="sub" id="ttlLine" style="margin:.5rem 0 0">TTL —</p>
     </section>
     <section class="card">
-      <h2>lon1 /healthz</h2>
+      <h2>lon1 /healthz · primary</h2>
       <div class="big" id="lon1">…</div>
     </section>
     <section class="card">
-      <h2>lon2 /healthz</h2>
+      <h2>bru1 /healthz · failover</h2>
+      <div class="big" id="bru1">…</div>
+    </section>
+    <section class="card">
+      <h2>lon2 /healthz · not a target</h2>
       <div class="big" id="lon2">…</div>
     </section>
   </div>
@@ -97,9 +101,10 @@
       <tr><th>Authoritative NS</th><td><code>ns1.nebuladns.net</code> (72.62.211.28), <code>ns2.nebuladns.net</code> (85.190.106.88)</td></tr>
       <tr><th>Record</th><td>CNAME · managed TTL <strong>30s</strong> (expect ~60–90s client visibility after flip)</td></tr>
       <tr><th>Primary</th><td><code>lon1.pop0.uk</code> → 195.20.255.201</td></tr>
-      <tr><th>Secondary</th><td><code>lon2.pop0.uk</code> → 85.190.106.189</td></tr>
+      <tr><th>Secondary</th><td><code>bru1.pop0.uk</code> → 207.175.19.167 (Brussels, GCP europe-west1)</td></tr>
+      <tr><th>Also shown</th><td><code>lon2.pop0.uk</code> → 85.190.106.189 · health only, not a failover target for this name</td></tr>
       <tr><th>Controller</th><td><code>nebula-dns-failover</code> on both NS hosts · probes <code>/healthz</code> every 10s · 3 consecutive fails → flip</td></tr>
-      <tr><th>Reference pilot</th><td><a class="accent" href="https://abtesting.fictionally.org/">abtesting.fictionally.org</a> (same POP pair; Cloudflare or Nebula provider)</td></tr>
+      <tr><th>Reference pilot</th><td><a class="accent" href="https://abtesting.fictionally.org/">abtesting.fictionally.org</a> (fails over lon1 → lon2; Cloudflare or Nebula provider)</td></tr>
     </table>
     <button type="button" id="refresh">Refresh DNS + health</button>
   </section>
@@ -119,8 +124,12 @@
 const FQDN = "test.failover.nebuladns.net";
 const POPS = {
   lon1: { host: "lon1.pop0.uk", ipv4: "195.20.255.201", health: "https://lon1.pop0.uk/healthz" },
+  bru1: { host: "bru1.pop0.uk", ipv4: "207.175.19.167", health: "https://bru1.pop0.uk/healthz" },
   lon2: { host: "lon2.pop0.uk", ipv4: "85.190.106.189", health: "https://lon2.pop0.uk/healthz" },
 };
+// Must match primary/secondary for this hostname in the controller config.
+const PRIMARY = "lon1";
+const SECONDARY = "bru1";
 const META = window.__FAILOVER_POP__ || null; // optional inject: { id, ipv4 }
 
 async function doh(name, type) {
@@ -135,8 +144,8 @@ function renderPath(activeId) {
   const steps = [
     { id: "user", label: "User" },
     { id: "dns", label: "NS ns1/ns2" },
-    { id: "lon1", label: "lon1" },
-    { id: "lon2", label: "lon2" },
+    { id: PRIMARY, label: PRIMARY },
+    { id: SECONDARY, label: SECONDARY },
   ];
   el.innerHTML = "";
   steps.forEach((s, i) => {
@@ -145,7 +154,7 @@ function renderPath(activeId) {
       a.className = "arrow"; a.textContent = "→"; el.appendChild(a);
     }
     const c = document.createElement("span");
-    c.className = "chip" + (s.id === activeId ? " active" : (s.id === "lon1" || s.id === "lon2") && s.id !== activeId ? " dim" : "");
+    c.className = "chip" + (s.id === activeId ? " active" : (s.id === PRIMARY || s.id === SECONDARY) && s.id !== activeId ? " dim" : "");
     c.textContent = s.label;
     el.appendChild(c);
   });
@@ -205,42 +214,43 @@ async function refresh() {
     if (ans) {
       cname = ans.data.replace(/\.$/, "");
       ttl = ans.TTL;
-      if (cname.includes("lon1")) targetPop = "lon1";
-      if (cname.includes("lon2")) targetPop = "lon2";
+      targetPop = Object.keys(POPS).find(id => cname === POPS[id].host) || null;
     } else {
       const a = await doh(FQDN, "A");
       const ips = (a.Answer || []).filter(x => x.type === 1).map(x => x.data);
       cname = ips.join(", ") || "no CNAME/A";
       ttl = (a.Answer || [])[0]?.TTL ?? null;
-      if (ips.includes(POPS.lon1.ipv4)) targetPop = "lon1";
-      if (ips.includes(POPS.lon2.ipv4)) targetPop = "lon2";
+      targetPop = Object.keys(POPS).find(id => ips.includes(POPS[id].ipv4)) || null;
     }
   } catch (e) {
     cname = `DoH error: ${e.message}`;
   }
 
   document.getElementById("dnsNow").textContent = cname;
-  document.getElementById("dnsNow").className = "big " + (targetPop === "lon2" ? "warn" : "ok");
+  document.getElementById("dnsNow").className = "big " + (targetPop && targetPop !== PRIMARY ? "warn" : "ok");
   document.getElementById("ttlLine").textContent = ttl != null
     ? `TTL ${ttl}s · after a flip, recursive caches typically catch up in ~2–3×TTL`
     : "TTL unknown";
 
-  const [h1, h2] = await Promise.all([probe(POPS.lon1.health), probe(POPS.lon2.health)]);
-  setHealth("lon1", h1);
-  setHealth("lon2", h2);
+  const ids = Object.keys(POPS);
+  const results = await Promise.all(ids.map(id => probe(POPS[id].health)));
+  const health = {};
+  ids.forEach((id, i) => { health[id] = results[i]; setHealth(id, results[i]); });
+  const h1 = health[PRIMARY], h2 = health[SECONDARY];
 
   renderPath(targetPop || landed || "dns");
 
   const story = document.getElementById("story");
   let line;
-  if (targetPop === "lon1" && h1.ok) {
-    line = `<p><strong>Healthy path:</strong> DNS CNAME is <code>${cname}</code> (TTL ${ttl}s). lon1 /healthz is up, so users land on <strong>lon1</strong>.</p>
-      <p>If lon1 stays down for 3 probe intervals (~30s), <code>nebula-dns-failover</code> rewrites the CNAME to <code>lon2.pop0.uk.</code> Clients learn the new target after TTL expiry.</p>`;
-  } else if (targetPop === "lon2") {
-    line = `<p><strong>Failover path active:</strong> DNS was updated to <code>${cname}</code> because lon1 was unhealthy (or forced). You are visiting via <strong>lon2</strong>.</p>
-      <p>When lon1 /healthz recovers for consecutive_ok probes (plus failback_delay), DNS flips back to <code>lon1.pop0.uk.</code></p>`;
+  const P = PRIMARY, S = SECONDARY;
+  if (targetPop === P && h1.ok) {
+    line = `<p><strong>Healthy path:</strong> DNS CNAME is <code>${cname}</code> (TTL ${ttl}s). ${P} /healthz is up, so users land on <strong>${P}</strong>.</p>
+      <p>If ${P} stays down for 3 probe intervals (~30s), <code>nebula-dns-failover</code> rewrites the CNAME to <code>${POPS[S].host}.</code> Clients learn the new target after TTL expiry.</p>`;
+  } else if (targetPop === S) {
+    line = `<p><strong>Failover path active:</strong> DNS was updated to <code>${cname}</code> because ${P} was unhealthy (or forced). You are visiting via <strong>${S}</strong>.</p>
+      <p>When ${P} /healthz recovers for consecutive_ok probes (plus failback_delay), DNS flips back to <code>${POPS[P].host}.</code></p>`;
   } else if (!h1.ok && h2.ok) {
-    line = `<p><strong>lon1 looks down from this browser</strong> while lon2 is up. If the controller agrees, DNS should move to lon2 within ~TTL. Refresh shortly.</p>`;
+    line = `<p><strong>${P} looks down from this browser</strong> while ${S} is up. If the controller agrees, DNS should move to ${S} within ~TTL. Refresh shortly.</p>`;
   } else {
     line = `<p><strong>Check dig + controller:</strong> <code>dig @72.62.211.28 ${FQDN} CNAME +ttl</code> and <code>curl -s localhost:9119/v1/status</code> on ns1/ns2.</p>`;
   }

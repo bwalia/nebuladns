@@ -119,7 +119,10 @@ The page must show:
 4. **Path chips** — User → NS → lon1/lon2 with the active POP highlighted.
 5. **Story** — healthy vs failover vs failback narrative.
 
-This estate’s live demo: `test.failover.nebuladns.net` (zone + controller in
+This estate’s live demo: `test.failover.nebuladns.net`, which fails over
+lon1 → **bru1** (`bru1.pop0.uk`, 207.175.19.167), not lon2; the page's
+`PRIMARY`/`SECONDARY` constants must match the controller config. Ship
+`pop.bru1.json` as bru1's `/pop.json` (zone + controller in
 sibling `diy-tax-return-infra`: `ansible/nebuladns-failover.yml`,
 `scripts/nebuladns-cloudflare-dns.py`).
 
