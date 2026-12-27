@@ -702,26 +702,7 @@ impl Config {
                     h.name, h.secondary
                 )));
             }
-            if !h.fallbacks.is_empty() && h.mode != FailoverMode::ActivePassive {
-                return Err(ConfigError::Validation(format!(
-                    "hostname {} fallbacks need mode active-passive",
-                    h.name
-                )));
-            }
-            for (i, fb) in h.fallbacks.iter().enumerate() {
-                if !self.pops.contains_key(fb) {
-                    return Err(ConfigError::Validation(format!(
-                        "hostname {} fallback pop '{fb}' not in pops",
-                        h.name
-                    )));
-                }
-                if *fb == h.primary || *fb == h.secondary || h.fallbacks[..i].contains(fb) {
-                    return Err(ConfigError::Validation(format!(
-                        "hostname {} fallback pop '{fb}' is listed twice",
-                        h.name
-                    )));
-                }
-            }
+            Self::validate_fallbacks(h, &self.pops)?;
             if h.record_type == RecordType::Cname {
                 for pop in [&h.primary, &h.secondary]
                     .into_iter()
@@ -734,6 +715,33 @@ impl Config {
                         )));
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_fallbacks<V>(
+        h: &HostnameConfig,
+        pops: &BTreeMap<String, V>,
+    ) -> Result<(), ConfigError> {
+        if !h.fallbacks.is_empty() && h.mode != FailoverMode::ActivePassive {
+            return Err(ConfigError::Validation(format!(
+                "hostname {} fallbacks need mode active-passive",
+                h.name
+            )));
+        }
+        for (i, fb) in h.fallbacks.iter().enumerate() {
+            if !pops.contains_key(fb) {
+                return Err(ConfigError::Validation(format!(
+                    "hostname {} fallback pop '{fb}' not in pops",
+                    h.name
+                )));
+            }
+            if *fb == h.primary || *fb == h.secondary || h.fallbacks[..i].contains(fb) {
+                return Err(ConfigError::Validation(format!(
+                    "hostname {} fallback pop '{fb}' is listed twice",
+                    h.name
+                )));
             }
         }
         Ok(())
