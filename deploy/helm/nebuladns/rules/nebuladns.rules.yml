@@ -176,3 +176,133 @@ groups:
           summary: "Manual override on {{ $labels.hostname }} for over 4 hours"
           description: "Overrides are sticky: health-driven failover is off for this hostname until someone calls /auto."
           runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailovermanualoverridestale"
+
+  # AI reviewer inside the failover controller ([agent], see docs/decisions/0003).
+  # The agent is fail-safe (errors leave the deterministic plan in place), so its
+  # own failures are tickets; what it *does* to DNS during an incident pages.
+  - name: nebuladns.failover-agent
+    rules:
+      # A hold means a deterministic failover/failback is being delayed: the
+      # controller wanted to move traffic and the agent judged the destination
+      # worse. Someone should look while it lasts (at most agent.max_hold).
+      - alert: NebulaDNSFailoverAgentHolding
+        expr: max by (job) (nebula_dns_failover_agent_directives_active{kind="hold"}) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: "Failover agent is holding a DNS transition on {{ $labels.job }}"
+          description: "A POP failover or failback is paused by the AI reviewer. Read GET /v1/agent/decisions for the rationale; POST /v1/agent/mode/shadow releases it at once."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentholding"
+
+      - alert: NebulaDNSFailoverAgentEscalated
+        expr: sum by (job, hostname) (increase(nebula_dns_failover_agent_decisions_total{action="escalate", outcome=~"executed|shadow"}[15m])) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: "Failover agent escalated {{ $labels.hostname }} to operators"
+          description: "The AI reviewer judged that no DNS move fixes the situation for {{ $labels.hostname }} (for example both POPs failing customer serve checks)."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentescalated"
+
+      - alert: NebulaDNSFailoverAgentPinned
+        expr: max by (job) (nebula_dns_failover_agent_directives_active{kind="pin"}) > 0
+        for: 30m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Failover agent has pinned traffic to a POP for 30 minutes on {{ $labels.job }}"
+          description: "The agent keeps renewing a failover/failback the deterministic policy would not make. Find the serve check behind it in /v1/agent/decisions."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentpinned"
+
+      - alert: NebulaDNSFailoverAgentFailing
+        expr: sum by (job) (increase(nebula_dns_failover_agent_invocations_total{result!="ok"}[30m])) > 0 and sum by (job) (increase(nebula_dns_failover_agent_invocations_total{result="ok"}[30m])) == 0
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Failover agent reviews are failing on {{ $labels.job }}"
+          description: "Every Claude call in 30 minutes failed (timeout, auth, refusal or bad output). Failover still works deterministically; the reviewer is blind."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentfailing"
+
+      - alert: NebulaDNSFailoverAgentGuardrailRejections
+        expr: sum by (job, rule) (increase(nebula_dns_failover_agent_guardrail_rejections_total[1h])) > 3
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Failover agent keeps proposing actions the guardrails block ({{ $labels.rule }})"
+          description: "More than 3 decisions an hour are rejected by rule {{ $labels.rule }}. Check the prompt, thresholds (min_confidence, max_hold) or the signals it is reading."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentguardrailrejections"
+
+      - alert: NebulaDNSFailoverAgentBudgetExhausted
+        expr: min by (job) (nebula_dns_failover_agent_calls_remaining) == 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Failover agent has used its hourly LLM call budget on {{ $labels.job }}"
+          description: "Reviews are skipped until the rolling hour frees calls. Raise agent.max_calls_per_hour or find what keeps triggering reviews."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentbudgetexhausted"
+
+      # One link of the Claude fallback chain is out (breaker open). Reviews
+      # still run on the next backend; this is lost redundancy, not an outage.
+      - alert: NebulaDNSFailoverAgentBackendOpen
+        expr: max by (job, instance, backend) (nebula_dns_failover_agent_backend_breaker_state) == 2
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Failover agent backend {{ $labels.backend }} has been circuit-broken for 10 minutes on {{ $labels.instance }}"
+          description: "Every request to {{ $labels.backend }} is skipped and the chain answers from the next backend. Check GET /v1/agent/status backends[].last_error (auth, quota, overload)."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentbackendopen"
+
+      - alert: NebulaDNSFailoverAgentChainExhausted
+        expr: sum by (job, instance) (increase(nebula_dns_failover_agent_chain_exhausted_total[15m])) > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: "No Claude backend answered a failover review on {{ $labels.instance }}"
+          description: "Every backend of the chain failed or was skipped, so the deterministic plan was written without review. Failover itself was not delayed beyond agent.timeout."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoveragentchainexhausted"
+
+  # Controller fallback chain ([ha]): exactly one controller per cluster
+  # should be the DNS writer at any time.
+  - name: nebuladns.failover-ha
+    rules:
+      - alert: NebulaDNSFailoverNoActiveWriter
+        expr: sum by (cluster) (nebula_dns_failover_ha_active) == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "No failover controller is writing DNS for cluster {{ $labels.cluster }}"
+          description: "Every reachable controller is passive, so a POP failure would not move traffic. Check GET /v1/ha/status on each node (reason, peers[].last_error)."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailovernoactivewriter"
+
+      - alert: NebulaDNSFailoverSplitBrain
+        expr: sum by (cluster) (nebula_dns_failover_ha_active) > 1
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $value }} failover controllers are writing DNS for cluster {{ $labels.cluster }}"
+          description: "The controllers cannot see each other's heartbeats but both reach the DNS provider. They write from their own probes; if those disagree the record flaps. Restore controller-to-controller reachability or stop one writer."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoversplitbrain"
+
+      - alert: NebulaDNSFailoverStandbyWriting
+        expr: max by (cluster, node) (nebula_dns_failover_ha_active == 1 and nebula_dns_failover_ha_priority > 0)
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Standby controller {{ $labels.node }} has been the DNS writer for cluster {{ $labels.cluster }} for 10 minutes"
+          description: "The more-preferred controller is down or unhealthy. Failover still works; one more controller loss would leave the cluster without a writer."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoverstandbywriting"
+
+      - alert: NebulaDNSFailoverPeerDown
+        expr: max by (cluster, instance, peer) (nebula_dns_failover_ha_peer_up) == 0
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Failover controller {{ $labels.peer }} is down as seen from {{ $labels.instance }}"
+          description: "Heartbeats from {{ $labels.peer }} have failed or reported unhealthy past takeover_after. The chain has lost a link."
+          runbook_url: "https://github.com/bwalia/nebuladns/blob/main/docs/runbooks/DnsFailover.md#alert-nebuladnsfailoverpeerdown"

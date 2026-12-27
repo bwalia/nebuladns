@@ -237,6 +237,28 @@ pub fn catalogue() -> Vec<ToolDescriptor> {
             input_schema: empty_schema(),
         },
         ToolDescriptor {
+            name: "failover_agent_status",
+            description: "The failover controller's AI reviewer: mode (off/shadow/act), \
+                          model, LLM call and action budgets used this hour, error backoff, \
+                          and active directives (agent holds or POP pins with time left). \
+                          Returns an agent_disabled error when [agent] is off.",
+            input_schema: empty_schema(),
+        },
+        ToolDescriptor {
+            name: "failover_agent_decisions",
+            description: "Recent AI-reviewer decisions, newest first: trigger, per-step \
+                          durations (snapshot/llm/guardrails/execute), token usage, and per \
+                          hostname the deterministic plan, what the model asked for, its \
+                          confidence and rationale, the guardrail verdict and the outcome.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+                },
+                "additionalProperties": false,
+            }),
+        },
+        ToolDescriptor {
             name: "failover_force_secondary",
             description: "[write] Pin a hostname to its secondary POP. The override is \
                           STICKY: health-driven failover/failback is disabled for this \
@@ -397,6 +419,19 @@ pub async fn invoke(
         }
         // ---- failover controller ----
         "failover_status" => api_get_json(&clients.failover, "/v1/status").await,
+        "failover_agent_status" => api_get_json(&clients.failover, "/v1/agent/status").await,
+        "failover_agent_decisions" => {
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(20)
+                .clamp(1, 500);
+            api_get_json(
+                &clients.failover,
+                &format!("/v1/agent/decisions?limit={limit}"),
+            )
+            .await
+        }
         "failover_force_secondary" => {
             failover_action(clients, &args, "failover", allow_writes).await
         }
