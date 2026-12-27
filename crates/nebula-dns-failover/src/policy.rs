@@ -375,7 +375,7 @@ fn serving_fallback<'a>(
         .map(String::as_str)
 }
 
-fn target_for_pops(cfg: &Config, host: &HostnameConfig, pops: &[&str]) -> DesiredTarget {
+pub fn target_for_pops(cfg: &Config, host: &HostnameConfig, pops: &[&str]) -> DesiredTarget {
     match host.record_type {
         RecordType::A => {
             let ips: Vec<Ipv4Addr> = pops
@@ -460,6 +460,8 @@ mod tests {
                 enabled: true,
             }],
             api_token: None,
+            agent: crate::config::AgentConfig::default(),
+            ha: None,
         }
     }
 
